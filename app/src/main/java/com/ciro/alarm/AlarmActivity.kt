@@ -1,5 +1,7 @@
 package com.ciro.alarm
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
@@ -108,15 +110,41 @@ class AlarmActivity : AppCompatActivity() {
         topBar.addView(tv("pid 1218 · SIGALRM", 11f, palette.fgMuted))
         root.addView(topBar)
 
-        root.addView(tv(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()),
+        // Ikon kotak oranye kecil kedip-kedip, kayak mockup.
+        fun blinkingDot(sizeDp: Int): View = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+            setBackgroundColor(palette.amber)
+            ObjectAnimator.ofFloat(this, "alpha", 1f, 0.1f).apply {
+                duration = 500
+                repeatMode = ValueAnimator.REVERSE
+                repeatCount = ValueAnimator.INFINITE
+                start()
+            }
+        }
+
+        val clockRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        clockRow.addView(tv(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()),
             62f, palette.accent, true, center = true, topPad = 14, bottomPad = 0))
+        clockRow.addView(blinkingDot(12).apply {
+            (layoutParams as LinearLayout.LayoutParams).apply {
+                leftMargin = dp(8)
+                topMargin = dp(34)
+            }
+        })
+        root.addView(clockRow)
         val dateText = "> " + SimpleDateFormat("EEEE, dd MMMM yyyy", Locale("id", "ID")).format(Date())
         root.addView(tv(span(dateText, 0..0 to palette.amber),
             12f, palette.fg, true, center = true, topPad = 4, bottomPad = 4))
 
         if (task?.constantReminder == true) {
-            val badge = tv("■  PENGINGAT KONSTAN  ·  BUNYI TERUS", 11f, palette.amber, true,
-                center = true, topPad = 6, bottomPad = 6).apply {
+            val badge = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12), dp(6), dp(12), dp(6))
                 background = dashedBox(Color.TRANSPARENT, palette.amber)
                 layoutParams = LinearLayout.LayoutParams(
@@ -126,6 +154,11 @@ class AlarmActivity : AppCompatActivity() {
                     setMargins(0, dp(8), 0, dp(4))
                 }
             }
+            badge.addView(blinkingDot(9).apply {
+                (layoutParams as LinearLayout.LayoutParams).rightMargin = dp(8)
+            })
+            badge.addView(tv("PENGINGAT KONSTAN  ·  BUNYI TERUS", 11f, palette.amber, true,
+                center = true, topPad = 0, bottomPad = 0))
             root.addView(badge)
         }
 
