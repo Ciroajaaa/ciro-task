@@ -4,19 +4,20 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import com.ciro.alarm.data.TaskItem
 import com.ciro.alarm.data.TaskRepository
 import java.util.Calendar
 
 /**
- * Penjadwal alarm task. Versi awal (sebelum desain mockup) alarmnya nyala
- * karena simpan task langsung setAlarmClock; form baru tidak pernah
- * menjadwalkan apa pun. Objek ini mengembalikan perilaku itu.
+ * Penjadwal alarm memakai pola mesin alarm asli (cadangan
+ * Ciroajaaa/ciro-task 6772952, sama seperti BootReceiver asli):
+ * satu alarm terdekat saja, disimpan di SharedPreferences
+ * "ciro_alarm" kunci "next_alarm", PendingIntent broadcast
+ * requestCode 1001 ke AlarmReceiver, showPi requestCode 1002 ke
+ * MainActivity, dipasang dengan am.setAlarmClock(AlarmClockInfo).
+ * Setiap simpan/hapus/selesai menghitung ulang alarm terdekat.
  */
 object AlarmScheduler {
-    const val EXTRA_TASK_ID = "task_id"
-    const val EXTRA_TASK_TITLE = "task_title"
 
     /** Waktu jatuh tempo task: tanggal dateMillis + jam timeHour:timeMinute. */
     fun dueMillis(task: TaskItem): Long {
@@ -30,74 +31,76 @@ object AlarmScheduler {
         return cal.timeInMillis
     }
 
-    /** Trigger alarm, atau null kalau task tidak perlu alarm. */
+    /** Trigger pengingat task, atau null kalau tidak perlu / sudah lewat. */
     fun triggerMillis(task: TaskItem, now: Long = System.currentTimeMillis()): Long? {
         if (task.isDone || task.wontDo) return null
         if (!task.reminderEnabled && !task.constantReminder) return null
-        val due = dueMillis(task)
-        if (due <= now) return null // sudah lewat, jangan bunyi telat
         val beforeMin = if (task.reminderMinutes >= 0) task.reminderMinutes else 0
-        val trigger = due - beforeMin * 60_000L
-        // Pengingat "X menit sebelum" sudah lewat tapi jatuh tempo belum:
-        // bunyikan sebentar lagi sebagai catch-up, bukan dilewati diam-diam.
-        return if (trigger <= now) now + 10_000L else trigger
+        val trigger = dueMillis(task) - beforeMin * 60_000L
+        return if (trigger > now) trigger else null
     }
 
-    private fun pendingIntent(context: Context, task: TaskItem): PendingIntent {
-        val intent = Intent(context, AlarmReceiver::class.java).apply {
-            action = "com.ciro.alarm.TASK_ALARM"
-            putExtra(EXTRA_TASK_ID, task.id)
-            putExtra(EXTRA_TASK_TITLE, task.title)
+    /**
+     * Hitung ulang alarm terdekat dari semua task tersimpan, tulis ke
+     * next_alarm, dan pasang persis pola asli. Kalau tidak ada task
+     * pengingat mendatang, next_alarm dikosongkan dan alarm dibatalkan.
+     * [excludeId] untuk task yang sedang dihapus (belum terhapus dari repo).
+     * [include] untuk task yang baru disimpan (jaga-jaga belum terbaca repo).
+     */
+    fun rescheduleNearest(context: Context, excludeId: String? = null, include: TaskItem? = null) {
+        val tasks = TaskRepository(context).getTasks()
+            .filter { it.id != excludeId }
+            .toMutableList()
+        if (include != null && include.id != excludeId) {
+            tasks.removeAll { it.id == include.id }
+            tasks.add(include)
         }
-        return PendingIntent.getBroadcast(
-            context, task.id.hashCode(), intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-    }
+        val nextAlarm = tasks.mapNotNull { triggerMillis(it) }.minOrNull() ?: 0L
 
-    /** Jadwalkan (atau batalkan kalau tidak memenuhi syarat) alarm satu task. */
-    fun schedule(context: Context, task: TaskItem) {
+        context.getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
+            .edit().putLong("next_alarm", nextAlarm).apply()
+
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val trigger = triggerMillis(task)
-        if (trigger == null) {
-            am.cancel(pendingIntent(context, task))
-            return
-        }
-        val pi = pendingIntent(context, task)
-        val showPi = PendingIntent.getActivity(
-            context, 1002, Intent(context, MainActivity::class.java),
+        val pi = PendingIntent.getBroadcast(
+            context, 1001, Intent(context, AlarmReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
-        if (canExact) {
-            // setAlarmClock: exact + tembus Doze, sama seperti versi awal.
-            am.setAlarmClock(AlarmManager.AlarmClockInfo(trigger, showPi), pi)
+        if (nextAlarm > System.currentTimeMillis()) {
+            val showPi = PendingIntent.getActivity(
+                context, 1002, Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(nextAlarm, showPi), pi)
         } else {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
+            am.cancel(pi)
         }
     }
 
-    fun cancel(context: Context, task: TaskItem) {
-        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        am.cancel(pendingIntent(context, task))
-    }
+    /** Dipanggil setelah simpan/update task: hitung ulang yang terdekat. */
+    fun schedule(context: Context, task: TaskItem) =
+        rescheduleNearest(context, include = task)
 
-    /** Snooze: bunyikan lagi N menit dari sekarang untuk task yang sama. */
+    /** Dipanggil saat hapus/selesai/wont-do: hitung ulang tanpa task ini. */
+    fun cancel(context: Context, task: TaskItem) =
+        rescheduleNearest(context, excludeId = task.id)
+
+    /** Snooze: next_alarm digeser N menit dari sekarang, pola sama. */
     fun snooze(context: Context, task: TaskItem, minutes: Int) {
+        val nextAlarm = System.currentTimeMillis() + minutes * 60_000L
+        context.getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
+            .edit().putLong("next_alarm", nextAlarm).apply()
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val trigger = System.currentTimeMillis() + minutes * 60_000L
-        val pi = pendingIntent(context, task)
+        val pi = PendingIntent.getBroadcast(
+            context, 1001, Intent(context, AlarmReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val showPi = PendingIntent.getActivity(
             context, 1002, Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
-        if (canExact) am.setAlarmClock(AlarmManager.AlarmClockInfo(trigger, showPi), pi)
-        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
+        am.setAlarmClock(AlarmManager.AlarmClockInfo(nextAlarm, showPi), pi)
     }
 
-    /** Jadwalkan ulang semua task aktif (boot / app dibuka). */
-    fun rescheduleAll(context: Context) {
-        TaskRepository(context).getTasks().forEach { schedule(context, it) }
-    }
+    /** Jadwalkan ulang alarm terdekat (app dibuka). */
+    fun rescheduleAll(context: Context) = rescheduleNearest(context)
 }

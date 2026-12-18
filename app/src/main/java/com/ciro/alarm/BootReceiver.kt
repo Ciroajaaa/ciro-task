@@ -1,13 +1,26 @@
 package com.ciro.alarm
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        // AlarmManager kehilangan semua jadwal setelah reboot:
-        // jadwalkan ulang dari task yang tersimpan.
-        AlarmScheduler.rescheduleAll(context)
+        val nextAlarm = context.getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
+            .getLong("next_alarm", 0L)
+        if (nextAlarm > System.currentTimeMillis()) {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val pi = PendingIntent.getBroadcast(
+                context, 1001, Intent(context, AlarmReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val showPi = PendingIntent.getActivity(
+                context, 1002, Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(nextAlarm, showPi), pi)
+        }
     }
 }

@@ -39,9 +39,11 @@ class AlarmActivity : AppCompatActivity() {
         val repo = TaskRepository(this)
         val palette = TerminalTheme.palette(repo.getThemeMode())
         TerminalTheme.applySystemBars(window, palette)
-        val extraId = intent.getStringExtra(AlarmScheduler.EXTRA_TASK_ID)
-        val task = repo.getTasks().firstOrNull { it.id == extraId }
-            ?: repo.getTasks().firstOrNull { !it.isDone && (it.reminderEnabled || it.constantReminder) }
+        // Mesin asli tidak membawa extras: tampilkan task pengingat
+        // aktif yang jatuh temponya paling dekat.
+        val task = repo.getTasks()
+            .filter { !it.isDone && !it.wontDo && (it.reminderEnabled || it.constantReminder) }
+            .minByOrNull { AlarmScheduler.dueMillis(it) }
             ?: repo.getTasks().firstOrNull { !it.isDone }
         fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
