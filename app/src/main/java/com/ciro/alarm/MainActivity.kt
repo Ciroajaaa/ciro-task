@@ -24,6 +24,7 @@ import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import android.text.Editable
 import android.text.TextWatcher
@@ -43,6 +44,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.ciro.alarm.data.TaskItem
@@ -139,15 +141,18 @@ class MainActivity : AppCompatActivity() {
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         setContentView(root)
 
-        // Header: [~/ct] $ ciro@task:~_        (bell) (theme)
+        // Header: [~/ct] $ ciro@task:~_        (theme) (bell) (dots)
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(4))
+            setPadding(dp(10), dp(7), dp(10), dp(7))
         }
         val logo = TextView(this).apply {
             text = "~/ct"
-            setPadding(dp(6), dp(2), dp(6), dp(2))
+            gravity = Gravity.CENTER
+            letterSpacing = 0.04f
+            minHeight = dp(24)
+            setPadding(dp(7), 0, dp(7), 0)
         }
         logo.tag = "logo"
         val title = TextView(this).apply {
@@ -169,16 +174,18 @@ class MainActivity : AppCompatActivity() {
         header.addView(logo); header.addView(title)
         header.addView(themeBtn); header.addView(bell); header.addView(dotsBtn)
         root.addView(header)
+        root.addView(hairline("hline_header"))
 
         // Tab atas horizontal
         topTabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(8), dp(1), dp(8), dp(4))
+            setPadding(dp(6), 0, dp(6), 0)
         }
         root.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(topTabs)
         })
+        root.addView(hairline("hline_tabs"))
 
         content = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -188,7 +195,7 @@ class MainActivity : AppCompatActivity() {
         // Nav bawah ./ Tasks ./ Kalender ...
         bottomNav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setPadding(dp(3), dp(3), dp(3), dp(3))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(dp(8), dp(4), dp(8), dp(8)) }
@@ -198,17 +205,22 @@ class MainActivity : AppCompatActivity() {
         renderAll()
     }
 
+    private fun hairline(tag: String): View = View(this).apply {
+        this.tag = tag
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+    }
+
     private fun iconBtn(iconRes: Int, desc: String, onClick: () -> Unit): FrameLayout =
         FrameLayout(this).apply {
             contentDescription = desc
             isClickable = true
             isFocusable = true
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
-                .apply { setMargins(dp(5), 0, 0, 0) }
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+                .apply { setMargins(dp(8), 0, 0, 0) }
             addView(ImageView(this@MainActivity).apply {
                 setImageResource(iconRes)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                layoutParams = FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
+                layoutParams = FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER)
             })
             setOnClickListener { onClick() }
         }
@@ -229,8 +241,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun styleIconBtn(box: FrameLayout) {
-        TerminalTheme.applySharpBorder(box, palette.surface, palette.border)
-        (box.getChildAt(0) as ImageView).setColorFilter(palette.accent)
+        TerminalTheme.applySharpBorder(box, palette.surface, palette.border, dp(1))
+        (box.getChildAt(0) as ImageView).setColorFilter(palette.fg)
     }
 
     private fun renderAll() {
@@ -240,15 +252,18 @@ class MainActivity : AppCompatActivity() {
         // header
         val header = root.getChildAt(0) as LinearLayout
         val logo = header.getChildAt(0) as TextView
-        TerminalTheme.styleText(logo, palette.onAccent, 10.5f, true)
-        TerminalTheme.applySharpBorder(logo, palette.accent, palette.accent)
+        TerminalTheme.styleText(logo, palette.onAccent, 10.9f, true)
+        TerminalTheme.applySharpBorder(logo, palette.accent, palette.accent, dp(1))
         (header.getChildAt(1) as TextView).apply {
             text = TerminalTheme.amberDollar(" \$ ciro@task:~_", palette)
-            TerminalTheme.styleText(this, palette.accent, 12.5f, true)
+            TerminalTheme.styleText(this, palette.accent, 13.8f, true)
+            letterSpacing = -0.01f
         }
         styleIconBtn(header.getChildAt(2) as FrameLayout)
         styleIconBtn(header.getChildAt(3) as FrameLayout)
         styleIconBtn(header.getChildAt(4) as FrameLayout)
+        root.findViewWithTag<View>("hline_header")?.setBackgroundColor(palette.border)
+        root.findViewWithTag<View>("hline_tabs")?.setBackgroundColor(palette.border)
 
         renderTabs()
         renderPage()
@@ -259,23 +274,24 @@ class MainActivity : AppCompatActivity() {
         topTabs.removeAllViews()
         pages.forEach { p ->
             val active = p == page
+            val color = if (active) palette.accent else palette.fgMuted
             val tv = TextView(this).apply {
-                text = "> $p"
-                setPadding(dp(5), dp(3), dp(5), dp(2))
+                TerminalTheme.styleText(this, color, 11.8f, active)
+                letterSpacing = 0.01f
+                setPadding(dp(9), dp(7), dp(9), dp(7))
+                val s = SpannableString("> $p")
+                s.setSpan(ForegroundColorSpan(ColorUtils.setAlphaComponent(color, 128)), 0, 2, 0)
+                text = s
             }
-            TerminalTheme.styleText(tv, if (active) palette.accent else palette.fgMuted, 11.5f, active)
-            // Garis hijau di bawah teks tab aktif, seperti mockup.
             val underline = View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(2)
-                )
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2))
                 setBackgroundColor(if (active) palette.accent else android.graphics.Color.TRANSPARENT)
             }
             val tab = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, dp(6), 0) }
+                )
                 addView(tv)
                 addView(underline)
                 setOnClickListener { page = p; renderAll() }
@@ -286,18 +302,29 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderBottomNav() {
         bottomNav.removeAllViews()
-        TerminalTheme.applySharpBorder(bottomNav, palette.surface, palette.border, 1)
+        bottomNav.setPadding(dp(3), dp(3), dp(3), dp(3))
+        TerminalTheme.applySharpBorder(bottomNav, palette.surface, palette.border, dp(1))
         pages.forEach { p ->
+            val active = p == page
+            val color = if (active) palette.accent else palette.fgMuted
             val tv = TextView(this).apply {
-                text = "./ $p"
                 gravity = Gravity.CENTER
-                setPadding(dp(2), dp(5), dp(2), dp(5))
+                minHeight = dp(32)
+                setPadding(dp(4), dp(5), dp(4), dp(5))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener { page = p; renderAll() }
+                TerminalTheme.styleText(this, color, 11.2f, active)
+                val s = SpannableString("./ $p")
+                s.setSpan(ForegroundColorSpan(ColorUtils.setAlphaComponent(color, 153)), 0, 2, 0)
+                s.setSpan(RelativeSizeSpan(0.94f), 0, 2, 0)
+                text = s
+                TerminalTheme.applySharpBorder(
+                    this,
+                    if (active) palette.surfaceAlt else android.graphics.Color.TRANSPARENT,
+                    if (active) palette.accent else android.graphics.Color.TRANSPARENT,
+                    dp(1)
+                )
             }
-            val active = p == page
-            TerminalTheme.styleText(tv, if (active) palette.accent else palette.fgMuted, 10.5f, active)
-            if (active) TerminalTheme.applySharpBorder(tv, palette.accentSoft, palette.accent, 1)
             bottomNav.addView(tv)
         }
     }
@@ -321,7 +348,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun pageBox(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(8), dp(3), dp(8), dp(12))
+        setPadding(dp(10), dp(10), dp(10), dp(12))
     }
 
     private fun label(text: String, size: Float = 11f, color: Int = palette.fgMuted, bold: Boolean = true): TextView =
@@ -336,7 +363,7 @@ class MainActivity : AppCompatActivity() {
         val frame = FrameLayout(this)
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(1), dp(10), 0)
+            setPadding(dp(10), dp(10), dp(10), 0)
         }
 
         // $ ~/tasks --all  [filter]  (kotak ikon corong di kanan, seperti mockup)

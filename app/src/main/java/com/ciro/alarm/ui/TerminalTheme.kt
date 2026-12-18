@@ -65,13 +65,15 @@ object TerminalTheme {
         )
     }
 
-    fun sharpBox(fill: Int, stroke: Int, strokePx: Int = 2): GradientDrawable =
+    fun sharpBox(fill: Int, stroke: Int, strokePx: Int = -1): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
+            val density = android.content.res.Resources.getSystem().displayMetrics.density
             // Radius mockup 2px CSS ≈ 2dp (bukan 4px mentah).
-            cornerRadius = 2f * android.content.res.Resources.getSystem().displayMetrics.density
+            cornerRadius = 2f * density
             setColor(fill)
-            setStroke(strokePx, stroke)
+            // Lebar bawaan 1dp seperti mockup, bukan piksel mentah.
+            setStroke(if (strokePx < 0) (1f * density).toInt().coerceAtLeast(1) else strokePx, stroke)
         }
 
     fun styleText(tv: TextView, color: Int, sizeSp: Float = 12f, bold: Boolean = false) {
@@ -81,7 +83,7 @@ object TerminalTheme {
         tv.includeFontPadding = false
     }
 
-    fun applySharpBorder(view: View, fill: Int, stroke: Int, strokePx: Int = 2) {
+    fun applySharpBorder(view: View, fill: Int, stroke: Int, strokePx: Int = -1) {
         view.background = sharpBox(fill, stroke, strokePx)
     }
 
