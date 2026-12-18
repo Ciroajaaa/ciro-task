@@ -1,8 +1,17 @@
 package com.ciro.alarm
 
+import android.Manifest
+import android.app.AlarmManager
 import android.app.AlertDialog
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -17,6 +26,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.ciro.alarm.data.TaskItem
@@ -67,7 +79,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Status izin dibaca ulang tiap render, jadi balik dari Pengaturan langsung segar.
         if (::root.isInitialized) renderAll()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIF && ::root.isInitialized) renderAll()
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -936,6 +956,15 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, AlarmActivity::class.java))
         })
 
+        // ---------- IZIN ALARM: tinggal klik-klik ----------
+        box.addView(label("\$ izin --alarm"))
+        box.addView(label("// klik baris yang [ ] buat mengaktifkan", 10f, palette.fgMuted, false))
+        box.addView(permissionRow("alarm tepat waktu", exactAlarmGranted()) { requestExactAlarm() })
+        box.addView(permissionRow("notifikasi", notificationsGranted()) { requestNotifications() })
+        box.addView(permissionRow("layar penuh", fullScreenGranted()) { requestFullScreen() })
+        box.addView(permissionRow("baterai tanpa batas", batteryUnrestricted()) { requestBattery() })
+        box.addView(permissionRow("tampil di atas aplikasi lain", overlayGranted()) { requestOverlay() })
+
         box.addView(label("\$ kategori --kelola"))
         val tasks = repo.getTasks()
         repo.getCategories().forEach { c ->
@@ -981,6 +1010,108 @@ class MainActivity : AppCompatActivity() {
         box.addView(settingRow("nada dering", "Terminal Pop") { toastInfo("pilih nada + impor musik: tahap berikutnya") })
         box.addView(settingRow("+ impor nada / musik", "") { toastInfo("impor nada: tahap berikutnya") })
         return box
+    }
+
+
+    // ---------- IZIN ----------
+    private fun permissionRow(name: String, granted: Boolean, onActivate: () -> Unit): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(5)) }
+            setOnClickListener { if (granted) toastInfo("$name: sudah aktif") else onActivate() }
+        }
+        TerminalTheme.applySharpBorder(
+            row,
+            if (granted) palette.accentSoft else palette.surface,
+            if (granted) palette.accent else palette.border
+        )
+        row.addView(TextView(this).apply {
+            text = if (granted) "[x]" else "[ ]"
+            setPadding(0, 0, dp(7), 0)
+            TerminalTheme.styleText(this, if (granted) palette.accent else palette.amber, 11f, true)
+        })
+        row.addView(TextView(this).apply {
+            text = name
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            TerminalTheme.styleText(this, palette.fg, 11.5f)
+        })
+        row.addView(TextView(this).apply {
+            text = if (granted) "AKTIF" else "AKTIFKAN >"
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+            TerminalTheme.styleText(
+                this, if (granted) palette.accent else palette.amber, 9.5f, true
+            )
+            TerminalTheme.applySharpBorder(
+                this, palette.surface, if (granted) palette.accent else palette.amber, 1
+            )
+        })
+        return row
+    }
+
+    private fun packageUri(): Uri = Uri.parse("package:$packageName")
+
+    private fun openSettings(intent: Intent) {
+        runCatching { startActivity(intent) }
+            .onFailure { toastInfo("pengaturan izin tidak bisa dibuka di HP ini") }
+    }
+
+    private fun exactAlarmGranted(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            (getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
+
+    private fun requestExactAlarm() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            openSettings(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri()))
+        }
+    }
+
+    private fun notificationsGranted(): Boolean =
+        NotificationManagerCompat.from(this).areNotificationsEnabled() &&
+            (Build.VERSION.SDK_INT < 33 ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED)
+
+    private fun requestNotifications() {
+        val prefs = getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("notif_asked", false)) {
+            prefs.edit().putBoolean("notif_asked", true).apply()
+            ActivityCompat.requestPermissions(
+                this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF
+            )
+        } else {
+            // Sudah pernah ditolak permanen / notif mati dari pengaturan: buka halaman notif app.
+            openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        }
+    }
+
+    private fun fullScreenGranted(): Boolean =
+        Build.VERSION.SDK_INT < 34 ||
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .canUseFullScreenIntent()
+
+    private fun requestFullScreen() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            openSettings(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, packageUri()))
+        }
+    }
+
+    private fun batteryUnrestricted(): Boolean =
+        (getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .isIgnoringBatteryOptimizations(packageName)
+
+    private fun requestBattery() {
+        openSettings(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri()))
+    }
+
+    private fun overlayGranted(): Boolean = Settings.canDrawOverlays(this)
+
+    private fun requestOverlay() {
+        openSettings(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, packageUri()))
     }
 
     private fun settingRow(name: String, value: String, onClick: () -> Unit): View {
@@ -1036,6 +1167,7 @@ class MainActivity : AppCompatActivity() {
     private fun toastInfo(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
     companion object {
+        private const val REQ_NOTIF = 7001
         fun startOfDay(ms: Long): Long = Calendar.getInstance().apply {
             timeInMillis = ms
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
