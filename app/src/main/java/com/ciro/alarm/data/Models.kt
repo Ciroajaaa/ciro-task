@@ -52,6 +52,7 @@ data class TaskItem(
     val notes: String = "",
     val subtasks: List<SubTask> = emptyList(),
     val priority: Int = 0, // 0 tanpa, 1 rendah, 2 sedang, 3 tinggi
+    val quadrant: Int = 0, // Matriks Eisenhower: 0 otomatis, 1..4 kuadran I..IV
     val pinned: Boolean = false,
     val wontDo: Boolean = false,
     val reminderMinutes: Int = -1, // -1 tidak ada, 0 tepat waktu, >0 menit sebelum
@@ -85,6 +86,7 @@ data class TaskItem(
             }
         })
         put("priority", priority)
+        put("quadrant", quadrant)
         put("pinned", pinned)
         put("wontDo", wontDo)
         put("reminderMinutes", reminderMinutes)
@@ -120,6 +122,7 @@ data class TaskItem(
                 notes = obj.optString("notes", ""),
                 subtasks = subs,
                 priority = obj.optInt("priority", 0),
+                quadrant = obj.optInt("quadrant", 0).coerceIn(0, 4),
                 pinned = obj.optBoolean("pinned", false),
                 wontDo = obj.optBoolean("wontDo", false),
                 reminderMinutes = obj.optInt("reminderMinutes", -1),
