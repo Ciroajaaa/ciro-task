@@ -161,7 +161,9 @@ class MainActivity : AppCompatActivity() {
             renderAll()
         }
         val bell = iconBtn(R.drawable.ic_bell, "Alarm") {
-            startActivity(Intent(this, AlarmActivity::class.java))
+            startActivity(Intent(this, AlarmActivity::class.java).apply {
+                putExtra(AlarmScheduler.EXTRA_TEST, true)
+            })
         }
         val dotsBtn = iconBtn(R.drawable.ic_dots, "Profil") { page = "Profil"; renderAll() }
         header.addView(logo); header.addView(title)
@@ -1757,7 +1759,9 @@ class MainActivity : AppCompatActivity() {
             toastInfo("Pengingat aktif jam 07.00 & 19.00")
         })
         box.addView(setRow("ALRM", "tes alarm --bunyi", "preview ›") {
-            startActivity(Intent(this, AlarmActivity::class.java))
+            startActivity(Intent(this, AlarmActivity::class.java).apply {
+                putExtra(AlarmScheduler.EXTRA_TEST, true)
+            })
         })
         box.addView(setRow("CAL", "sync --calendar", "›") {
             toastInfo("Sinkronisasi kalender — belum tersambung")
@@ -2489,23 +2493,10 @@ class MainActivity : AppCompatActivity() {
     // Test alarm pola asli: setAlarmClock 5 detik lagi, requestCode 1001/1002,
     // tulis next_alarm (sama seperti BootReceiver asli).
     private fun testAlarm5Detik() {
-        val nextAlarm = System.currentTimeMillis() + 5_000L
-        getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
-            .edit().putLong("next_alarm", nextAlarm).apply()
-        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pi = PendingIntent.getBroadcast(
-            this, 1001, Intent(this, AlarmReceiver::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val showPi = PendingIntent.getActivity(
-            this, 1002, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        am.setAlarmClock(AlarmManager.AlarmClockInfo(nextAlarm, showPi), pi)
+        AlarmScheduler.scheduleTest(this)
         toastInfo("test alarm bunyi 5 detik lagi")
         renderAll()
     }
-
     private fun settingRow(name: String, value: String, onClick: () -> Unit): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

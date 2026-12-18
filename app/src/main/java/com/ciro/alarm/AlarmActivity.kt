@@ -54,12 +54,15 @@ class AlarmActivity : AppCompatActivity() {
         val themeMode = repo.getThemeMode()
         val palette = TerminalTheme.palette(themeMode)
         TerminalTheme.applySystemBars(window, palette)
-        // Mesin asli tidak membawa extras: tampilkan task pengingat
-        // aktif yang jatuh temponya paling dekat.
-        val task = repo.getTasks()
-            .filter { !it.isDone && !it.wontDo && (it.reminderEnabled || it.constantReminder) }
-            .minByOrNull { AlarmScheduler.dueMillis(it) }
-            ?: repo.getTasks().firstOrNull { !it.isDone }
+        // Task yang ditampilkan = task pemicu alarm ini (id dibawa
+        // scheduler -> receiver -> service), BUKAN tebakan terdekat.
+        val triggerId = intent.getStringExtra(AlarmScheduler.EXTRA_TASK_ID)
+            ?: getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
+                .getString(AlarmScheduler.PREF_NEXT_TASK_ID, null)
+        val isTest = intent.getBooleanExtra(AlarmScheduler.EXTRA_TEST, false) ||
+            triggerId == AlarmScheduler.TEST_TASK_ID
+        val task = if (isTest) null
+            else triggerId?.let { id -> repo.getTasks().firstOrNull { it.id == id } }
         fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
         fun dashedBox(fill: Int, stroke: Int): GradientDrawable =
@@ -248,6 +251,24 @@ class AlarmActivity : AppCompatActivity() {
                 ))
             }
             root.addView(card)
+        } else {
+            // Test alarm / task pemicu sudah terhapus: jangan tampilkan task lain.
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, dp(12), 0, dp(14)) }
+            }
+            TerminalTheme.applySharpBorder(card, palette.surface, palette.border, dp(1))
+            card.addView(tv(if (isTest) "TEST" else "ALARM", 10.5f, palette.amber, true))
+            card.addView(tv(if (isTest) "Test Alarm" else "Alarm",
+                19f, palette.fg, true, topPad = 8, bottomPad = 4))
+            card.addView(tv(
+                if (isTest) "// ini alarm tes, bukan task beneran"
+                else "// task pemicu alarm ini sudah tidak ada",
+                11.5f, palette.fgMuted, topPad = 3, bottomPad = 3))
+            root.addView(card)
         }
 
         fun stopAlarm() {
@@ -265,6 +286,8 @@ class AlarmActivity : AppCompatActivity() {
                     }
                 setOnClickListener {
                     if (task != null) AlarmScheduler.snooze(this@AlarmActivity, task, mins)
+                    else if (isTest)
+                        AlarmScheduler.scheduleTest(this@AlarmActivity, mins * 60_000L)
                     stopAlarm(); finish()
                 }
             }
@@ -283,6 +306,9 @@ class AlarmActivity : AppCompatActivity() {
                     val doneTask = task.copy(isDone = true, completedAtMillis = System.currentTimeMillis())
                     repo.upsertTask(doneTask)
                     AlarmScheduler.cancel(this@AlarmActivity, doneTask)
+                } else if (isTest) {
+                    // Test menimpa next_alarm: pasang lagi alarm task asli.
+                    AlarmScheduler.rescheduleNearest(this@AlarmActivity)
                 }
                 stopAlarm(); finish()
             }
@@ -298,12 +324,21 @@ class AlarmActivity : AppCompatActivity() {
                 Color.parseColor(
                     if (themeMode == TerminalThemeMode.LIGHT) "#FFF3D6" else "#2A1E05"
                 ), palette.amber)
-            setOnClickListener { stopAlarm(); finish() }
+            setOnClickListener {
+                if (isTest) AlarmScheduler.rescheduleNearest(this@AlarmActivity)
+                stopAlarm(); finish()
+            }
         }
         root.addView(btnStop)
 
         root.addView(tv("SELESAI = tandai task tuntas · MATIKAN = diamkan bunyi aja,\ntask tetap jalan",
             10.5f, palette.fgMuted, center = true, topPad = 12, bottomPad = 4))
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        recreate()
     }
 
     private fun repeatLabel(item: TaskItem): String {

@@ -19,6 +19,18 @@ import java.util.Calendar
  */
 object AlarmScheduler {
 
+    const val EXTRA_TASK_ID = "task_id"
+    const val EXTRA_TEST = "is_test_alarm"
+    const val TEST_TASK_ID = "__test_alarm__"
+    const val PREF_NEXT_TASK_ID = "next_alarm_task_id"
+
+    /** Intent broadcast alarm yang membawa id task pemicunya. */
+    fun receiverIntent(context: Context, taskId: String?): Intent =
+        Intent(context, AlarmReceiver::class.java).apply {
+            if (taskId != null) putExtra(EXTRA_TASK_ID, taskId)
+            if (taskId == TEST_TASK_ID) putExtra(EXTRA_TEST, true)
+        }
+
     /** Waktu jatuh tempo task: tanggal dateMillis + jam timeHour:timeMinute. */
     fun dueMillis(task: TaskItem): Long {
         val cal = Calendar.getInstance().apply { timeInMillis = task.dateMillis }
@@ -55,14 +67,21 @@ object AlarmScheduler {
             tasks.removeAll { it.id == include.id }
             tasks.add(include)
         }
-        val nextAlarm = tasks.mapNotNull { triggerMillis(it) }.minOrNull() ?: 0L
+        val next = tasks.mapNotNull { t -> triggerMillis(t)?.let { t to it } }
+            .minByOrNull { it.second }
+        val nextAlarm = next?.second ?: 0L
+        val nextTaskId = next?.first?.id
 
         context.getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
-            .edit().putLong("next_alarm", nextAlarm).apply()
+            .edit().putLong("next_alarm", nextAlarm)
+            .apply {
+                if (nextTaskId != null) putString(PREF_NEXT_TASK_ID, nextTaskId)
+                else remove(PREF_NEXT_TASK_ID)
+            }.apply()
 
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pi = PendingIntent.getBroadcast(
-            context, 1001, Intent(context, AlarmReceiver::class.java),
+            context, 1001, receiverIntent(context, nextTaskId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         if (nextAlarm > System.currentTimeMillis()) {
@@ -88,10 +107,29 @@ object AlarmScheduler {
     fun snooze(context: Context, task: TaskItem, minutes: Int) {
         val nextAlarm = System.currentTimeMillis() + minutes * 60_000L
         context.getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
-            .edit().putLong("next_alarm", nextAlarm).apply()
+            .edit().putLong("next_alarm", nextAlarm)
+            .putString(PREF_NEXT_TASK_ID, task.id).apply()
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pi = PendingIntent.getBroadcast(
-            context, 1001, Intent(context, AlarmReceiver::class.java),
+            context, 1001, receiverIntent(context, task.id),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val showPi = PendingIntent.getActivity(
+            context, 1002, Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        am.setAlarmClock(AlarmManager.AlarmClockInfo(nextAlarm, showPi), pi)
+    }
+
+    /** Test alarm pola asli, ditandai TEST biar layarnya tidak menebak task. */
+    fun scheduleTest(context: Context, delayMs: Long = 5_000L) {
+        val nextAlarm = System.currentTimeMillis() + delayMs
+        context.getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
+            .edit().putLong("next_alarm", nextAlarm)
+            .putString(PREF_NEXT_TASK_ID, TEST_TASK_ID).apply()
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = PendingIntent.getBroadcast(
+            context, 1001, receiverIntent(context, TEST_TASK_ID),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val showPi = PendingIntent.getActivity(

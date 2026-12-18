@@ -8,12 +8,13 @@ import android.content.Intent
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val nextAlarm = context.getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
-            .getLong("next_alarm", 0L)
+        val prefs = context.getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
+        val nextAlarm = prefs.getLong("next_alarm", 0L)
+        val nextTaskId = prefs.getString(AlarmScheduler.PREF_NEXT_TASK_ID, null)
         if (nextAlarm > System.currentTimeMillis()) {
             val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val pi = PendingIntent.getBroadcast(
-                context, 1001, Intent(context, AlarmReceiver::class.java),
+                context, 1001, AlarmScheduler.receiverIntent(context, nextTaskId),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val showPi = PendingIntent.getActivity(

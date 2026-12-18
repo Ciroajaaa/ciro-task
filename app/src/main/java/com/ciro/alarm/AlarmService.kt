@@ -25,8 +25,15 @@ class AlarmService : Service() {
         }
 
         createChannel()
+        val taskId = intent?.getStringExtra(AlarmScheduler.EXTRA_TASK_ID)
+            ?: getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
+                .getString(AlarmScheduler.PREF_NEXT_TASK_ID, null)
+        val isTest = intent?.getBooleanExtra(AlarmScheduler.EXTRA_TEST, false) == true ||
+            taskId == AlarmScheduler.TEST_TASK_ID
         val fullScreenIntent = Intent(this, AlarmActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            if (taskId != null) putExtra(AlarmScheduler.EXTRA_TASK_ID, taskId)
+            if (isTest) putExtra(AlarmScheduler.EXTRA_TEST, true)
         }
         val fullScreenPi = PendingIntent.getActivity(
             this, 2001, fullScreenIntent,

@@ -12,7 +12,16 @@ class AlarmReceiver : BroadcastReceiver() {
         val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ciro:alarm_wake")
         wl.acquire(10_000L)
 
-        val serviceIntent = Intent(context, AlarmService::class.java)
+        // Bawa id task pemicu; fallback prefs kalau extras hilang.
+        val taskId = intent.getStringExtra(AlarmScheduler.EXTRA_TASK_ID)
+            ?: context.getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
+                .getString(AlarmScheduler.PREF_NEXT_TASK_ID, null)
+        val serviceIntent = Intent(context, AlarmService::class.java).apply {
+            if (taskId != null) putExtra(AlarmScheduler.EXTRA_TASK_ID, taskId)
+            if (intent.getBooleanExtra(AlarmScheduler.EXTRA_TEST, false) ||
+                taskId == AlarmScheduler.TEST_TASK_ID
+            ) putExtra(AlarmScheduler.EXTRA_TEST, true)
+        }
         ContextCompat.startForegroundService(context, serviceIntent)
     }
 }
