@@ -17,6 +17,14 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -536,13 +544,13 @@ class MainActivity : AppCompatActivity() {
         text = "+" + "\n" + "add"
         isAllCaps = false
         gravity = Gravity.CENTER
-        setPadding(0, 0, 0, 0)
+        setPadding(dp(4), 0, dp(4), 0)
         // Matikan min size bawaan Button (88x48dp) supaya tidak melebar.
-        minWidth = 0; minimumWidth = 0
-        minHeight = 0; minimumHeight = 0
+        minWidth = 0; minimumWidth = dp(44)
+        minHeight = 0; minimumHeight = dp(36)
         setLineSpacing(0f, 0.95f)
         layoutParams = FrameLayout.LayoutParams(
-            dp(64), dp(64),
+            dp(44), dp(36),
             Gravity.END or Gravity.BOTTOM
         ).apply { setMargins(0, 0, dp(10), dp(10)) }
         setOnClickListener { startActivity(Intent(this@MainActivity, TaskFormActivity::class.java)) }
@@ -655,7 +663,7 @@ class MainActivity : AppCompatActivity() {
     ): LinearLayout {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(8), dp(7), dp(8), dp(7))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             )
@@ -900,6 +908,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun dashedLine(lineColor: Int): View = object : View(this) {
+        private val p = Paint().apply {
+            color = lineColor
+            strokeWidth = dp(1).toFloat()
+            style = Paint.Style.STROKE
+            pathEffect = DashPathEffect(floatArrayOf(dp(3).toFloat(), dp(3).toFloat()), 0f)
+        }
+        override fun onDraw(c: Canvas) {
+            c.drawLine(0f, height / 2f, width.toFloat(), height / 2f, p)
+        }
+    }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)) }
+
     private fun statsPage(): View {
         val frame = FrameLayout(this)
         val box = pageBox()
@@ -969,34 +989,46 @@ class MainActivity : AppCompatActivity() {
         fun statusBox(title: String, list: List<TaskItem>): LinearLayout {
             val b = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(9), dp(8), dp(9), dp(8))
+                setPadding(dp(9), dp(8), dp(9), dp(14))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 TerminalTheme.applySharpBorder(this, palette.surface, palette.border)
             }
             b.addView(TextView(this).apply {
-                text = "$title  ${list.size}"
-                TerminalTheme.styleText(this, palette.accent, 12f, true)
+                TerminalTheme.styleText(this, palette.fgMuted, 12f, false)
+                letterSpacing = 0.04f
+                val s = SpannableString("$title ${list.size}")
+                s.setSpan(ForegroundColorSpan(palette.accent), 0, title.length, 0)
+                s.setSpan(StyleSpan(Typeface.BOLD), 0, title.length, 0)
+                text = s
             })
-            cats.chunked(3).forEach { chunk ->
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { setMargins(0, dp(6), 0, 0) }
-                }
-                chunk.forEach { c ->
-                    row.addView(TextView(this).apply {
-                        text = "${c.code} ${list.count { it.categoryCode == c.code }}"
-                        setPadding(dp(6), dp(3), dp(6), dp(3))
+            cats.map { c -> c to list.count { it.categoryCode == c.code } }
+                .filter { it.second > 0 }
+                .sortedByDescending { it.second }
+                .chunked(3)
+                .forEachIndexed { i, chunk ->
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
                         layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { setMargins(0, 0, dp(5), 0) }
-                        TerminalTheme.styleText(this, palette.fg, 10.5f, true)
-                        TerminalTheme.applySharpBorder(this, palette.bg, palette.border, 1)
-                    })
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { setMargins(0, dp(if (i == 0) 6 else 4), 0, 0) }
+                    }
+                    chunk.forEach { (c, n) ->
+                        row.addView(TextView(this).apply {
+                            TerminalTheme.styleText(this, palette.fg, 10f, true)
+                            val s = SpannableString("${c.code} $n")
+                            s.setSpan(ForegroundColorSpan(palette.accent), 0, c.code.length, 0)
+                            text = s
+                            gravity = Gravity.CENTER_VERTICAL
+                            minHeight = dp(22)
+                            setPadding(dp(6), 0, dp(6), 0)
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { setMargins(0, 0, dp(4), 0) }
+                            TerminalTheme.applySharpBorder(this, palette.bg, palette.border, dp(1))
+                        })
+                    }
+                    b.addView(row)
                 }
-                b.addView(row)
-            }
             return b
         }
         val statusRow = LinearLayout(this).apply {
@@ -1012,53 +1044,52 @@ class MainActivity : AppCompatActivity() {
         statusRow.addView(statusBox("DONE", done))
         box.addView(statusRow)
 
-        // Heatmap ~17 minggu x 7 hari
-        val heat = sectionBox()
+        // Heatmap 5x18 = 90 hari
+        val heat = sectionBox(10)
         val monthNames = listOf("JAN", "FEB", "MAR", "APR", "MEI", "JUN", "JUL", "AGU", "SEP", "OKT", "NOV", "DES")
         val today = startOfDay(System.currentTimeMillis())
-        val labelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val labelRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(1), 0, dp(1), dp(5))
+        }
         for (i in 3 downTo 0) {
-            val cal = Calendar.getInstance().apply {
-                timeInMillis = today; add(Calendar.MONTH, -i)
-            }
+            val cal = Calendar.getInstance().apply { timeInMillis = today; add(Calendar.MONTH, -i) }
+            if (i != 3) labelRow.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+            })
             labelRow.addView(TextView(this).apply {
                 text = monthNames[cal.get(Calendar.MONTH)]
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                TerminalTheme.styleText(this, palette.fgMuted, 9.5f, true)
+                TerminalTheme.styleText(this, palette.fgMuted, 10.5f, true)
             })
         }
         heat.addView(labelRow)
         val doneDays = done.groupingBy { startOfDay(it.completedAtMillis) }.eachCount()
-        for (r in 0 until 7) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, dp(3), 0, 0) }
-            }
-            for (col in 0 until 17) {
-                val dayMs = today - ((16 - col) * 7 + (6 - r)) * 86_400_000L
+        val gridRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (col in 0 until 18) {
+            if (col > 0) gridRow.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+            })
+            val colView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            for (r in 0 until 5) {
+                val dayMs = today - (89 - (col * 5 + r)) * 86_400_000L
                 val real = doneDays[dayMs] ?: 0
-                // pola deterministik pengisi + data asli menaikkan level
                 val hash = ((dayMs / 86_400_000L) * 2654435761L) ushr 13
-                val pattern = when ((hash % 10).toInt()) {
-                    0, 1, 2 -> 0; 3, 4 -> 1; 5, 6, 7 -> 2; else -> 3
-                }
-                val level = maxOf(pattern, if (real > 0) 3 else 0)
+                val pattern = when ((hash % 10).toInt()) { 0, 1, 2, 3, 4 -> 0; 5, 6 -> 1; else -> 2 }
+                val level = maxOf(pattern, if (real > 0) 2 else 0)
                 val color = when (level) {
-                    0 -> mixColor(palette.bg, palette.accent, 0.10f)
-                    1 -> mixColor(palette.bg, palette.accent, 0.35f)
-                    2 -> mixColor(palette.bg, palette.accent, 0.65f)
-                    else -> palette.accent
+                    0 -> mixColor(palette.bg, palette.accent, 0.08f)
+                    1 -> mixColor(palette.bg, palette.accent, 0.38f)
+                    else -> mixColor(palette.bg, palette.accent, 0.90f)
                 }
-                row.addView(View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(9), 1f)
-                        .apply { setMargins(dp(1), 0, dp(1), 0) }
+                colView.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(8), dp(8))
+                        .apply { if (r < 4) bottomMargin = dp(3) }
                     setBackgroundColor(color)
                 })
             }
-            heat.addView(row)
+            gridRow.addView(colView)
         }
+        heat.addView(gridRow)
         box.addView(heat)
 
         // Grid bulan JAN..DES + bar chart dari hitungan per bulan (tahun berjalan)
@@ -1069,74 +1100,86 @@ class MainActivity : AppCompatActivity() {
             if (cal.get(Calendar.YEAR) == year) monthCounts[cal.get(Calendar.MONTH)]++
         }
         val maxMonth = monthCounts.max().coerceAtLeast(1)
+        fun monthChip(label: String, value: Int, hot: Boolean): TextView = TextView(this).apply {
+            TerminalTheme.styleText(this, palette.fgMuted, 10f, false)
+            val s = SpannableString("$label\n$value")
+            val n = label.length + 1
+            s.setSpan(ForegroundColorSpan(if (hot) palette.fg else palette.fgMuted), 0, label.length, 0)
+            s.setSpan(AbsoluteSizeSpan(10, true), 0, label.length, 0)
+            s.setSpan(ForegroundColorSpan(if (hot) palette.amber else palette.fg), n, s.length, 0)
+            s.setSpan(AbsoluteSizeSpan(12, true), n, s.length, 0)
+            s.setSpan(StyleSpan(Typeface.BOLD), n, s.length, 0)
+            text = s
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(4))
+            TerminalTheme.applySharpBorder(
+                this,
+                if (hot) mixColor(palette.bg, palette.amber, 0.09f) else palette.surface,
+                if (hot) palette.amber else palette.border,
+                dp(1)
+            )
+        }
         for (r in 0 until 2) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, dp(6), 0, 0) }
+                ).apply { setMargins(0, dp(if (r == 0) 8 else 4), 0, 0) }
             }
             for (c in 0 until 6) {
                 val m = r * 6 + c
                 val hot = monthCounts[m] > 0 && monthCounts[m] >= maxMonth * 0.7
-                row.addView(TextView(this).apply {
-                    text = "${monthNames[m]}\n${monthCounts[m]}"
-                    gravity = Gravity.CENTER
-                    setPadding(0, dp(6), 0, dp(6))
+                row.addView(monthChip(monthNames[m], monthCounts[m], hot).apply {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                        .apply { setMargins(if (c == 0) 0 else dp(3), 0, if (c == 5) 0 else dp(3), 0) }
-                    TerminalTheme.styleText(this, if (hot) palette.amber else palette.fg, 11f, true)
-                    TerminalTheme.applySharpBorder(
-                        this, palette.surface, if (hot) palette.amber else palette.border, 1
-                    )
+                        .apply { setMargins(if (c == 0) 0 else dp(2), 0, if (c == 5) 0 else dp(2), 0) }
                 })
             }
             box.addView(row)
         }
 
-        val bars = sectionBox(6)
-        val barRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.BOTTOM
-        }
+        val bars = sectionBox(10)
+        val barRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (m in 0 until 12) {
-            val track = FrameLayout(this).apply {
-                layoutParams = LinearLayout.LayoutParams(0, dp(62), 1f)
-                    .apply { setMargins(dp(4), 0, dp(4), 0) }
-                TerminalTheme.applySharpBorder(this, palette.bg, palette.border, 1)
+            val colView = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
-            val h = (monthCounts[m].toFloat() / maxMonth * 58).toInt().coerceAtLeast(if (monthCounts[m] > 0) 5 else 0)
-            if (h > 0) track.addView(View(this).apply {
+            val track = FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(12), dp(42))
+                setPadding(dp(1), dp(1), dp(1), dp(1))
+                TerminalTheme.applySharpBorder(this, palette.bg, palette.border, dp(1))
+            }
+            val fillDp = if (monthCounts[m] == 0) 0
+                else maxOf(2, (monthCounts[m] * 40f / maxMonth).toInt())
+            if (fillDp > 0) track.addView(View(this).apply {
                 layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(h), Gravity.BOTTOM
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(fillDp), Gravity.BOTTOM
                 )
                 setBackgroundColor(palette.accent)
             })
-            barRow.addView(track)
-        }
-        bars.addView(barRow)
-        val barLabels = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, dp(4), 0, 0) }
-        }
-        for (m in 0 until 12) {
-            barLabels.addView(TextView(this).apply {
+            colView.addView(track)
+            colView.addView(TextView(this).apply {
                 text = String.format(Locale.getDefault(), "%02d", m + 1)
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setPadding(0, dp(4), 0, 0)
                 TerminalTheme.styleText(this, palette.fgMuted, 9.5f)
             })
+            barRow.addView(colView)
         }
-        bars.addView(barLabels)
+        bars.addView(barRow)
         box.addView(bars)
 
         // > LS ./LISTS + donat + legenda
-        box.addView(label("> LS ./LISTS", 12f, palette.accent).apply {
-            setPadding(0, dp(12), 0, dp(2))
+        box.addView(TextView(this).apply {
+            TerminalTheme.styleText(this, palette.accent, 12.5f, true)
+            letterSpacing = 0.05f
+            setPadding(dp(1), dp(12), 0, dp(4))
+            val s = SpannableString("> LS ./LISTS")
+            s.setSpan(ForegroundColorSpan(palette.amber), 0, 1, 0)
+            text = s
         })
-        val donutBox = sectionBox(4)
+        box.addView(dashedLine(palette.border))
+        val donutBox = sectionBox(6).apply { setPadding(dp(10), dp(10), dp(10), dp(10)) }
         val donutRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1144,7 +1187,7 @@ class MainActivity : AppCompatActivity() {
         donutRow.addView(DonutView(cats.map { c ->
             catColor(c.code) to tasks.count { it.categoryCode == c.code }.toFloat()
         }).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(112), dp(112))
+            layoutParams = LinearLayout.LayoutParams(dp(96), dp(96))
         })
         val legend = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1159,11 +1202,11 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, dp(3), 0, dp(3)) }
+                ).apply { setMargins(0, dp(5) / 2, 0, dp(5) / 2) }
             }
             row.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(10), dp(10))
-                    .apply { setMargins(0, 0, dp(8), 0) }
+                layoutParams = LinearLayout.LayoutParams(dp(9), dp(9))
+                    .apply { setMargins(0, 0, dp(7), 0) }
                 setBackgroundColor(catColor(c.code))
             })
             row.addView(TextView(this).apply {
@@ -1182,39 +1225,40 @@ class MainActivity : AppCompatActivity() {
         box.addView(donutBox)
 
         // Baris kategori 2 kolom: [CODE] nama  jumlah
-        cats.chunked(2).forEach { chunk ->
+        cats.chunked(2).forEachIndexed { rowIdx, chunk ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, dp(6), 0, 0) }
+                ).apply { setMargins(0, dp(if (rowIdx == 0) 8 else 5), 0, 0) }
             }
             chunk.forEachIndexed { idx, c ->
                 val cell = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(8), dp(7), dp(8), dp(7))
+                    setPadding(dp(8), dp(6), dp(8), dp(6))
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                        .apply { setMargins(if (idx == 0) 0 else dp(4), 0, if (idx == 0) dp(4) else 0, 0) }
+                        .apply { setMargins(if (idx == 0) 0 else dp(5) / 2, 0, if (idx == 0) dp(5) / 2 else 0, 0) }
                     TerminalTheme.applySharpBorder(this, palette.surface, palette.border)
                 }
                 cell.addView(TextView(this).apply {
                     text = c.code
-                    setPadding(dp(5), dp(2), dp(5), dp(2))
+                    minWidth = dp(32); minHeight = dp(20); gravity = Gravity.CENTER
+                    setPadding(dp(5), 0, dp(5), 0)
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { setMargins(0, 0, dp(8), 0) }
-                    TerminalTheme.styleText(this, palette.accent, 10f, true)
-                    TerminalTheme.applySharpBorder(this, palette.bg, palette.border, 1)
+                    TerminalTheme.styleText(this, palette.accent, 9.6f, true)
+                    TerminalTheme.applySharpBorder(this, palette.bg, palette.border, dp(1))
                 })
                 cell.addView(TextView(this).apply {
                     text = c.name.lowercase()
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    TerminalTheme.styleText(this, palette.fg, 11.5f)
+                    TerminalTheme.styleText(this, palette.fg, 12f)
                 })
                 cell.addView(TextView(this).apply {
                     text = "${tasks.count { it.categoryCode == c.code }}"
-                    TerminalTheme.styleText(this, palette.accent, 12f, true)
+                    TerminalTheme.styleText(this, palette.accent, 13f, true)
                 })
                 row.addView(cell)
             }
@@ -1581,7 +1625,7 @@ class MainActivity : AppCompatActivity() {
         ).forEachIndexed { i, (value, labelText) ->
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(8), dp(7), dp(8), dp(7))
+                setPadding(dp(8), dp(6), dp(8), dp(6))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     .apply { if (i > 0) setMargins(dp(5), 0, 0, 0) }
                 TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
@@ -1911,7 +1955,7 @@ class MainActivity : AppCompatActivity() {
         val stickyRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(7), dp(8), dp(7))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, dp(5), 0, 0) }
