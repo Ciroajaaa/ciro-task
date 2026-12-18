@@ -1,13 +1,12 @@
 package com.ciro.alarm.ui
 
-import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Context
 import android.os.Bundle
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -17,10 +16,60 @@ import com.ciro.alarm.data.RepeatUnit
 import com.ciro.alarm.data.SubTask
 import com.ciro.alarm.data.TaskItem
 import com.ciro.alarm.data.TaskRepository
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
+
+/** Baris chip yang turun ke baris berikutnya kalau tidak muat (pengganti Flexbox). */
+class FlowLayout(context: Context) : ViewGroup(context) {
+    private val gap = (6 * resources.displayMetrics.density).toInt()
+    private val rowGap = (6 * resources.displayMetrics.density).toInt()
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val maxW = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+        var x = 0
+        var y = 0
+        var rowH = 0
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (c.visibility == GONE) continue
+            measureChild(c, MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.AT_MOST), heightMeasureSpec)
+            val w = c.measuredWidth
+            val h = c.measuredHeight
+            if (x > 0 && x + w > maxW) {
+                x = 0
+                y += rowH + rowGap
+                rowH = 0
+            }
+            x += w + gap
+            rowH = maxOf(rowH, h)
+        }
+        setMeasuredDimension(
+            MeasureSpec.getSize(widthMeasureSpec),
+            y + rowH + paddingTop + paddingBottom
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val maxW = r - l - paddingLeft - paddingRight
+        var x = paddingLeft
+        var y = paddingTop
+        var rowH = 0
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (c.visibility == GONE) continue
+            val w = c.measuredWidth
+            val h = c.measuredHeight
+            if (x > paddingLeft && x - paddingLeft + w > maxW) {
+                x = paddingLeft
+                y += rowH + rowGap
+                rowH = 0
+            }
+            c.layout(x, y, x + w, y + h)
+            x += w + gap
+            rowH = maxOf(rowH, h)
+        }
+    }
+}
 
 class TaskFormActivity : AppCompatActivity() {
     private lateinit var repo: TaskRepository
@@ -38,6 +87,48 @@ class TaskFormActivity : AppCompatActivity() {
     private val subtasks = mutableListOf<SubTask>()
     private var priority = 0
     private var reminderMinutes = -1
+    private var reminderOn = false
+    private var constantOn = false
+    // mode ulangi tampilan: tidak/harian/mingguan/bulanan/tahunan/kerja/kustom
+    private var repeatMode = "tidak"
+    private var calYear = 2026
+    private var calMonth = 11 // 0-based, Desember
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun label(text: String): TextView = TextView(this).apply {
+        this.text = text
+        setPadding(0, dp(12), 0, dp(5))
+        TerminalTheme.styleText(this, palette.fgMuted, 10.5f, true)
+    }
+
+    private fun chip(text: String): TextView = TextView(this).apply {
+        this.text = text
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        setPadding(dp(10), dp(6), dp(10), dp(6))
+        isClickable = true
+        isFocusable = true
+    }
+
+    private fun styleChip(tv: TextView, active: Boolean, sizeSp: Float = 11f) {
+        TerminalTheme.styleText(tv, if (active) palette.accent else palette.fg, sizeSp, active)
+        TerminalTheme.applySharpBorder(
+            tv,
+            if (active) palette.accentSoft else palette.surface,
+            if (active) palette.accent else palette.border
+        )
+    }
+
+    private fun input(hintText: String, value: String = "", sizeSp: Float = 12f): EditText =
+        EditText(this).apply {
+            hint = hintText
+            setText(value)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            TerminalTheme.styleText(this, palette.fg, sizeSp)
+            setHintTextColor(palette.fgMuted)
+            TerminalTheme.applySharpBorder(this, palette.surface, palette.border)
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,297 +149,465 @@ class TaskFormActivity : AppCompatActivity() {
             subtasks.addAll(it.subtasks)
             priority = it.priority
             reminderMinutes = it.reminderMinutes
+            reminderOn = it.reminderEnabled
+            constantOn = it.constantReminder
+        }
+        repeatMode = when {
+            repeatUnit == RepeatUnit.NONE -> "tidak"
+            repeatUnit == RepeatUnit.DAY && repeatDays.containsAll(
+                listOf(Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY, Calendar.FRIDAY)
+            ) && repeatInterval == 1 -> "kerja"
+            repeatInterval != 1 || repeatDays.isNotEmpty() -> "kustom"
+            repeatUnit == RepeatUnit.DAY -> "harian"
+            repeatUnit == RepeatUnit.WEEK -> "mingguan"
+            repeatUnit == RepeatUnit.MONTH -> "bulanan"
+            else -> "tahunan"
+        }
+        Calendar.getInstance().apply {
+            timeInMillis = selectedDateMillis
+            calYear = get(Calendar.YEAR)
+            calMonth = get(Calendar.MONTH)
         }
 
         val scroll = ScrollView(this).apply { setBackgroundColor(palette.bg) }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 28, 28, 28)
+            setPadding(dp(14), dp(14), dp(14), dp(20))
         }
         scroll.addView(root)
         setContentView(scroll)
 
-        val header = TextView(this).apply {
-            text = if (editingTask == null) "$ nano task_baru.txt" else "$ nano task_edit.txt"
-            setPadding(0, 0, 0, 16)
-        }
-        TerminalTheme.styleText(header, palette.accent, 14f, true)
-        root.addView(header)
+        fun scrollTo(v: View) = scroll.post { scroll.smoothScrollTo(0, v.top) }
 
-        val etTitle = EditText(this).apply {
-            hint = "--JUDUL TASK"
-            setText(editingTask?.title ?: "")
-            setPadding(16, 12, 16, 12)
-        }
-        TerminalTheme.styleText(etTitle, palette.fg, 13f)
-        etTitle.setHintTextColor(palette.fgMuted)
-        TerminalTheme.applySharpBorder(etTitle, palette.surface, palette.border)
+        // Header
+        root.addView(TextView(this).apply {
+            text = if (editingTask == null) "$ nano task_baru.txt" else "$ nano task_edit.txt"
+            TerminalTheme.styleText(this, palette.accent, 15f, true)
+        })
+
+        root.addView(label("--JUDUL TASK"))
+        val etTitle = input("cth. Belajar buat ujian besok", editingTask?.title ?: "", 12.5f)
         root.addView(etTitle)
 
-        // Category short codes
-        val catLabel = TextView(this).apply { text = "\n--KATEGORI"; setPadding(0, 8, 0, 6) }
-        TerminalTheme.styleText(catLabel, palette.fgMuted, 11f, true)
-        root.addView(catLabel)
-
-        val catRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val catButtons = mutableListOf<Pair<String, Button>>()
+        // Kategori: kode singkat, wrap, semua terlihat
+        root.addView(label("--KATEGORI"))
+        val catFlow = FlowLayout(this)
+        val catChips = mutableListOf<Pair<String, TextView>>()
         repo.getCategories().forEach { cat ->
-            val b = Button(this).apply {
-                text = cat.code
-                setPadding(16, 6, 16, 6)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 8, 0) }
-            }
-            catButtons.add(cat.code to b)
-            catRow.addView(b)
+            val c = chip(cat.code)
+            catChips.add(cat.code to c)
+            catFlow.addView(c)
         }
-        fun refreshCatButtons() {
-            catButtons.forEach { (code, b) ->
-                val active = code == selectedCat
-                TerminalTheme.styleText(b, if (active) palette.accent else palette.fg, 11f, active)
-                TerminalTheme.applySharpBorder(b, if (active) palette.accentSoft else palette.surface, if (active) palette.accent else palette.border)
-            }
-        }
-        catButtons.forEach { (code, b) ->
-            b.setOnClickListener { selectedCat = code; refreshCatButtons() }
-        }
-        refreshCatButtons()
-        root.addView(HorizontalScrollView(this).apply { addView(catRow) })
+        fun refreshCat() = catChips.forEach { (code, c) -> styleChip(c, code == selectedCat) }
+        catChips.forEach { (code, c) -> c.setOnClickListener { selectedCat = code; refreshCat() } }
+        refreshCat()
+        root.addView(catFlow)
 
         // Prioritas
-        val prioLabel = TextView(this).apply { text = "\n--PRIORITAS"; setPadding(0, 8, 0, 6) }
-        TerminalTheme.styleText(prioLabel, palette.fgMuted, 11f, true)
-        root.addView(prioLabel)
-        val prioRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val prioBtns = mutableListOf<Pair<Int, Button>>()
-        listOf(0 to "— Tanpa", 1 to "<< Rendah", 2 to ">> Sedang", 3 to "!>> Tinggi").forEach { (v, lbl) ->
-            val b = Button(this).apply {
-                text = lbl; setPadding(14, 4, 14, 4)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 6, 0) }
-            }
-            prioBtns.add(v to b); prioRow.addView(b)
+        root.addView(label("--PRIORITAS"))
+        val prioFlow = FlowLayout(this)
+        val prioChips = mutableListOf<Pair<Int, TextView>>()
+        listOf(0 to "— Tanpa", 1 to "« Rendah", 2 to "» Sedang", 3 to "» Tinggi").forEach { (v, lbl) ->
+            val c = chip(lbl)
+            prioChips.add(v to c)
+            prioFlow.addView(c)
         }
-        fun refreshPrio() = prioBtns.forEach { (v, b) ->
-            val active = v == priority
-            TerminalTheme.styleText(b, if (active) palette.accent else palette.fg, 10f, active)
-            TerminalTheme.applySharpBorder(b, if (active) palette.accentSoft else palette.surface,
-                if (active) palette.accent else palette.border)
-        }
-        prioBtns.forEach { (v, b) -> b.setOnClickListener { priority = v; refreshPrio() } }
+        fun refreshPrio() = prioChips.forEach { (v, c) -> styleChip(c, v == priority, 10.5f) }
+        prioChips.forEach { (v, c) -> c.setOnClickListener { priority = v; refreshPrio() } }
         refreshPrio()
-        root.addView(HorizontalScrollView(this).apply { addView(prioRow) })
+        root.addView(prioFlow)
 
-        val jump = TextView(this).apply {
-            text = "\n>> tanggal   >> pengingat   >> ulangi   >> catatan   >> subtask"
+        // Chip lompat amber berbingkai, wrap
+        val jumpFlow = FlowLayout(this).apply { setPadding(0, dp(12), 0, 0) }
+        val jumpTargets = mutableMapOf<String, View>()
+        listOf("tanggal", "pengingat", "ulangi", "catatan", "subtask").forEach { name ->
+            val c = chip("» $name")
+            TerminalTheme.styleText(c, palette.amber, 10.5f, true)
+            TerminalTheme.applySharpBorder(c, palette.surface, palette.amber)
+            c.setOnClickListener { jumpTargets[name]?.let { scrollTo(it) } }
+            jumpFlow.addView(c)
         }
-        TerminalTheme.styleText(jump, palette.amber, 10f, true)
-        root.addView(jump)
+        root.addView(jumpFlow)
 
-        // Date, Time, Duration
-        val dtRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 16, 0, 8)
+        // Kotak jadwal
+        val jadwalBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+            TerminalTheme.applySharpBorder(this, palette.bg, palette.border)
         }
-        val btnDate = Button(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, 8, 0) }
-        }
-        val btnTime = Button(this).apply {
+        root.addView(jadwalBox)
+        jadwalBox.addView(TextView(this).apply {
+            text = "$ JADWAL --TANGGAL --PENGINGAT --ULANGI"
+            TerminalTheme.styleText(this, palette.amber, 11f, true)
+        })
+
+        // Tanggal / Durasi
+        val tanggalLabel = label("--TANGGAL")
+        jadwalBox.addView(tanggalLabel)
+        jumpTargets["tanggal"] = jadwalBox
+
+        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val tabTanggal = TextView(this).apply {
+            text = "Tanggal"; gravity = Gravity.CENTER; includeFontPadding = false
+            setPadding(0, dp(7), 0, dp(7)); isClickable = true
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        fun refreshDateTimeButtons() {
-            btnDate.text = "TGL: " + SimpleDateFormat("dd/MM/yy", Locale.getDefault()).format(Date(selectedDateMillis))
-            btnTime.text = if (selectedHour >= 0) String.format(Locale.getDefault(), "JAM: %02d:%02d", selectedHour, selectedMinute) else "JAM: --:--"
-            TerminalTheme.styleText(btnDate, palette.fg, 11f)
-            TerminalTheme.applySharpBorder(btnDate, palette.surface, palette.border)
-            TerminalTheme.styleText(btnTime, palette.fg, 11f)
-            TerminalTheme.applySharpBorder(btnTime, palette.surface, palette.border)
+        val tabDurasi = TextView(this).apply {
+            text = "Durasi"; gravity = Gravity.CENTER; includeFontPadding = false
+            setPadding(0, dp(7), 0, dp(7)); isClickable = true
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        refreshDateTimeButtons()
-        btnDate.setOnClickListener {
-            val c = Calendar.getInstance().apply { timeInMillis = selectedDateMillis }
-            DatePickerDialog(this, { _, y, m, d ->
-                c.set(y, m, d)
-                selectedDateMillis = c.timeInMillis
-                refreshDateTimeButtons()
-            }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
-        }
-        btnTime.setOnClickListener {
-            val h = if (selectedHour >= 0) selectedHour else 9
-            val m = if (selectedMinute >= 0) selectedMinute else 0
-            TimePickerDialog(this, { _, hh, mm ->
-                selectedHour = hh
-                selectedMinute = mm
-                refreshDateTimeButtons()
-            }, h, m, true).show()
-        }
-        dtRow.addView(btnDate)
-        dtRow.addView(btnTime)
-        root.addView(dtRow)
+        tabRow.addView(tabTanggal)
+        tabRow.addView(tabDurasi)
+        jadwalBox.addView(tabRow)
 
-        val etDuration = EditText(this).apply {
-            hint = "Durasi (menit, opsional)"
-            setText(if ((editingTask?.durationMinutes ?: 0) > 0) editingTask!!.durationMinutes.toString() else "")
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            setPadding(16, 10, 16, 10)
+        val calContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        jadwalBox.addView(calContainer)
+
+        val durContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(8), 0, 0)
         }
-        TerminalTheme.styleText(etDuration, palette.fg, 12f)
-        etDuration.setHintTextColor(palette.fgMuted)
-        TerminalTheme.applySharpBorder(etDuration, palette.surface, palette.border)
-        root.addView(etDuration)
+        val etDuration = input(
+            "Durasi (menit, opsional)",
+            if ((editingTask?.durationMinutes ?: 0) > 0) editingTask!!.durationMinutes.toString() else "",
+            11.5f
+        ).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER }
+        durContainer.addView(etDuration)
+        val durFlow = FlowLayout(this).apply { setPadding(0, dp(8), 0, 0) }
+        listOf(1440 to "1 hari", 2880 to "2 hari", 4320 to "3 hari", 10080 to "1 minggu").forEach { (mins, lbl) ->
+            val c = chip(lbl)
+            styleChip(c, false, 10.5f)
+            c.setOnClickListener { etDuration.setText(mins.toString()) }
+            durFlow.addView(c)
+        }
+        durContainer.addView(durFlow)
+        jadwalBox.addView(durContainer)
+
+        fun refreshTabs(showDurasi: Boolean) {
+            TerminalTheme.styleText(tabTanggal, if (!showDurasi) palette.accent else palette.fgMuted, 11.5f, !showDurasi)
+            TerminalTheme.applySharpBorder(tabTanggal, if (!showDurasi) palette.accentSoft else palette.surface, palette.border)
+            TerminalTheme.styleText(tabDurasi, if (showDurasi) palette.accent else palette.fgMuted, 11.5f, showDurasi)
+            TerminalTheme.applySharpBorder(tabDurasi, if (showDurasi) palette.accentSoft else palette.surface, palette.border)
+            calContainer.visibility = if (showDurasi) View.GONE else View.VISIBLE
+            durContainer.visibility = if (showDurasi) View.VISIBLE else View.GONE
+        }
+        tabTanggal.setOnClickListener { refreshTabs(false) }
+        tabDurasi.setOnClickListener { refreshTabs(true) }
+        refreshTabs(false)
+
+        val monthNames = listOf(
+            "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+            "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+        )
+        val dayNames = listOf("Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab") // index Calendar-1
+
+        fun renderCalendar() {
+            calContainer.removeAllViews()
+            val head = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, dp(6))
+            }
+            head.addView(TextView(this).apply {
+                text = "${monthNames[calMonth]}  $calYear"
+                TerminalTheme.styleText(this, palette.accent, 12f, true)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            listOf("<" to -1, ">" to 1).forEach { (sym, delta) ->
+                val c = chip(sym)
+                styleChip(c, false, 11f)
+                (c.layoutParams as? ViewGroup.MarginLayoutParams)?.leftMargin = dp(6)
+                c.setOnClickListener {
+                    calMonth += delta
+                    if (calMonth < 0) { calMonth = 11; calYear-- }
+                    if (calMonth > 11) { calMonth = 0; calYear++ }
+                    renderCalendar()
+                }
+                head.addView(c)
+            }
+            calContainer.addView(head)
+
+            val weekRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            listOf("SEN", "SEL", "RAB", "KAM", "JUM", "SAB", "MIN").forEach { d ->
+                weekRow.addView(TextView(this).apply {
+                    text = d; gravity = Gravity.CENTER; includeFontPadding = false
+                    setPadding(0, dp(2), 0, dp(4))
+                    TerminalTheme.styleText(this, palette.amber, 9.5f, true)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+            }
+            calContainer.addView(weekRow)
+
+            val taskDays = repo.getTasks().map {
+                Calendar.getInstance().apply { timeInMillis = it.dateMillis }
+                    .let { c -> Triple(c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)) }
+            }.toSet()
+            val sel = Calendar.getInstance().apply { timeInMillis = selectedDateMillis }
+            val first = Calendar.getInstance().apply {
+                set(calYear, calMonth, 1, 0, 0, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            // Senin = kolom 0
+            val offset = (first.get(Calendar.DAY_OF_WEEK) + 5) % 7
+            val start = (first.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -offset) }
+
+            for (week in 0 until 6) {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                for (col in 0 until 7) {
+                    val day = (start.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, week * 7 + col) }
+                    val inMonth = day.get(Calendar.MONTH) == calMonth
+                    val isSel = day.get(Calendar.YEAR) == sel.get(Calendar.YEAR) &&
+                        day.get(Calendar.MONTH) == sel.get(Calendar.MONTH) &&
+                        day.get(Calendar.DAY_OF_MONTH) == sel.get(Calendar.DAY_OF_MONTH)
+                    val hasTask = Triple(
+                        day.get(Calendar.YEAR), day.get(Calendar.MONTH), day.get(Calendar.DAY_OF_MONTH)
+                    ) in taskDays
+                    val cell = TextView(this).apply {
+                        text = day.get(Calendar.DAY_OF_MONTH).toString() + if (hasTask) "\n*" else ""
+                        gravity = Gravity.CENTER
+                        includeFontPadding = false
+                        setPadding(0, dp(5), 0, dp(5))
+                        isClickable = true
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            .apply { setMargins(dp(1), dp(1), dp(1), dp(1)) }
+                        TerminalTheme.styleText(
+                            this,
+                            when {
+                                isSel -> palette.onAccent
+                                inMonth -> palette.fg
+                                else -> palette.fgMuted
+                            },
+                            11f, isSel
+                        )
+                        TerminalTheme.applySharpBorder(
+                            this,
+                            if (isSel) palette.accent else palette.surface,
+                            if (isSel) palette.accent else palette.border
+                        )
+                        setOnClickListener {
+                            val keep = Calendar.getInstance().apply { timeInMillis = selectedDateMillis }
+                            day.set(Calendar.HOUR_OF_DAY, keep.get(Calendar.HOUR_OF_DAY))
+                            day.set(Calendar.MINUTE, keep.get(Calendar.MINUTE))
+                            selectedDateMillis = day.timeInMillis
+                            calYear = day.get(Calendar.YEAR)
+                            calMonth = day.get(Calendar.MONTH)
+                            renderCalendar()
+                        }
+                    }
+                    row.addView(cell)
+                }
+                calContainer.addView(row)
+                // berhenti kalau minggu berikutnya sudah bulan depan semua
+                val nextWeekFirst = (start.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, (week + 1) * 7) }
+                if (nextWeekFirst.get(Calendar.MONTH) != calMonth &&
+                    nextWeekFirst.timeInMillis > first.timeInMillis
+                ) break
+            }
+
+            calContainer.addView(TextView(this).apply {
+                text = "> Dipilih: ${dayNames[sel.get(Calendar.DAY_OF_WEEK) - 1]}, " +
+                    "${sel.get(Calendar.DAY_OF_MONTH)} ${monthNames[sel.get(Calendar.MONTH)].take(3)} ${sel.get(Calendar.YEAR)}"
+                setPadding(0, dp(8), 0, 0)
+                TerminalTheme.styleText(this, palette.accent, 11f, true)
+            })
+        }
+        renderCalendar()
+
+        // Waktu
+        jadwalBox.addView(label("--WAKTU"))
+        val timeFlow = FlowLayout(this)
+        val chipTime = chip("")
+        val chipNoTime = chip("tanpa jam")
+        fun refreshTime() {
+            chipTime.text = if (selectedHour >= 0)
+                String.format(Locale.getDefault(), "jam: %02d:%02d", selectedHour, selectedMinute)
+            else "jam: --:--"
+            styleChip(chipTime, selectedHour >= 0, 10.5f)
+            styleChip(chipNoTime, selectedHour < 0, 10.5f)
+        }
+        chipTime.setOnClickListener {
+            TimePickerDialog(this, { _, hh, mm ->
+                selectedHour = hh; selectedMinute = mm; refreshTime()
+            }, if (selectedHour >= 0) selectedHour else 9, if (selectedMinute >= 0) selectedMinute else 0, true).show()
+        }
+        chipNoTime.setOnClickListener { selectedHour = -1; selectedMinute = -1; refreshTime() }
+        refreshTime()
+        timeFlow.addView(chipTime)
+        timeFlow.addView(chipNoTime)
+        jadwalBox.addView(timeFlow)
 
         // Pengingat
-        val remLabel = TextView(this).apply { text = "\n--PENGINGAT"; setPadding(0, 8, 0, 6) }
-        TerminalTheme.styleText(remLabel, palette.fgMuted, 11f, true)
-        root.addView(remLabel)
-        val remRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val remBtns = mutableListOf<Pair<Int, Button>>()
-        listOf(-1 to "Tidak ada", 0 to "Tepat waktu", 5 to "5m", 30 to "30m", 60 to "1 jam", 1440 to "1 hari").forEach { (v, lbl) ->
-            val b = Button(this).apply {
-                text = lbl; setPadding(12, 4, 12, 4)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 6, 0) }
-            }
-            remBtns.add(v to b); remRow.addView(b)
+        val remLabel = label("--PENGINGAT")
+        jadwalBox.addView(remLabel)
+        jumpTargets["pengingat"] = remLabel
+        val remFlow = FlowLayout(this)
+        val remChips = mutableListOf<Pair<Int, TextView>>()
+        listOf(
+            -1 to "Tidak ada", 0 to "Tepat waktu", 5 to "5m",
+            30 to "30m", 60 to "1 jam", 1440 to "1 hari"
+        ).forEach { (v, lbl) ->
+            val c = chip(lbl)
+            remChips.add(v to c)
+            remFlow.addView(c)
         }
-        fun refreshRem() = remBtns.forEach { (v, b) ->
-            val active = v == reminderMinutes
-            TerminalTheme.styleText(b, if (active) palette.accent else palette.fg, 10f, active)
-            TerminalTheme.applySharpBorder(b, if (active) palette.accentSoft else palette.surface,
-                if (active) palette.accent else palette.border)
-        }
-        remBtns.forEach { (v, b) -> b.setOnClickListener { reminderMinutes = v; refreshRem() } }
+        fun refreshRem() = remChips.forEach { (v, c) -> styleChip(c, v == reminderMinutes, 10.5f) }
+        remChips.forEach { (v, c) -> c.setOnClickListener { reminderMinutes = v; refreshRem() } }
         refreshRem()
-        root.addView(HorizontalScrollView(this).apply { addView(remRow) })
+        jadwalBox.addView(remFlow)
 
-        // Reminder + Constant
-        val cbReminder = CheckBox(this).apply {
-            text = "Aktifkan Pengingat / Alarm"
-            isChecked = editingTask?.reminderEnabled ?: false
-        }
-        TerminalTheme.styleText(cbReminder, palette.fg, 12f)
-        val cbConstant = CheckBox(this).apply {
-            text = "Pengingat Konstan (Gratis, bunyi terus)"
-            isChecked = editingTask?.constantReminder ?: false
-        }
-        TerminalTheme.styleText(cbConstant, palette.fg, 12f)
-        root.addView(cbReminder)
-        root.addView(cbConstant)
-
-        // Repeat Preset + Custom
-        val repLabel = TextView(this).apply { text = "\n--ULANGI"; setPadding(0, 8, 0, 6) }
-        TerminalTheme.styleText(repLabel, palette.fgMuted, 11f, true)
-        root.addView(repLabel)
-
-        val repRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val repBtns = mutableListOf<Pair<RepeatUnit, Button>>()
-        RepeatUnit.values().forEach { u ->
-            val b = Button(this).apply {
-                text = u.name
-                setPadding(12, 4, 12, 4)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 6, 0) }
+        fun toggleRow(text: String, get: () -> Boolean, set: (Boolean) -> Unit): TextView {
+            val tv = TextView(this).apply {
+                includeFontPadding = false
+                setPadding(0, dp(7), 0, dp(2))
+                isClickable = true
             }
-            repBtns.add(u to b)
-            repRow.addView(b)
-        }
-        fun refreshRepBtns() {
-            repBtns.forEach { (u, b) ->
-                val active = u == repeatUnit
-                TerminalTheme.styleText(b, if (active) palette.accent else palette.fg, 10f, active)
-                TerminalTheme.applySharpBorder(b, if (active) palette.accentSoft else palette.surface, if (active) palette.accent else palette.border)
+            fun refresh() {
+                tv.text = (if (get()) "[x] " else "[ ] ") + text
+                TerminalTheme.styleText(tv, if (get()) palette.accent else palette.fg, 11f, get())
             }
+            tv.setOnClickListener { set(!get()); refresh() }
+            refresh()
+            return tv
         }
-        repBtns.forEach { (u, b) -> b.setOnClickListener { repeatUnit = u; refreshRepBtns() } }
-        refreshRepBtns()
-        root.addView(HorizontalScrollView(this).apply { addView(repRow) })
+        jadwalBox.addView(toggleRow("Aktifkan pengingat / alarm", { reminderOn }, { reminderOn = it }))
+        jadwalBox.addView(toggleRow("Pengingat konstan (gratis, bunyi terus)", { constantOn }, { constantOn = it }))
 
-        val etInterval = EditText(this).apply {
-            hint = "Setiap N (default 1)"
-            setText(repeatInterval.toString())
+        // Ulangi
+        val repLabel = label("--ULANGI")
+        jadwalBox.addView(repLabel)
+        jumpTargets["ulangi"] = repLabel
+        val repFlow = FlowLayout(this)
+        val repModes = listOf(
+            "tidak" to "Tidak ada", "harian" to "Harian", "mingguan" to "Mingguan",
+            "bulanan" to "Bulanan", "tahunan" to "Tahunan", "kerja" to "Hari Kerja",
+            "kustom" to "Kustom"
+        )
+        val repChips = mutableListOf<Pair<String, TextView>>()
+        repModes.forEach { (mode, lbl) ->
+            val c = chip(lbl)
+            repChips.add(mode to c)
+            repFlow.addView(c)
+        }
+        jadwalBox.addView(repFlow)
+
+        // Panel kustom
+        val customPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val intervalRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        intervalRow.addView(TextView(this).apply {
+            text = "setiap "
+            TerminalTheme.styleText(this, palette.fg, 11f)
+        })
+        val etInterval = input("1", repeatInterval.toString(), 11f).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            setPadding(16, 10, 16, 10)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        TerminalTheme.styleText(etInterval, palette.fg, 11f)
-        etInterval.setHintTextColor(palette.fgMuted)
-        TerminalTheme.applySharpBorder(etInterval, palette.surface, palette.border)
-        root.addView(etInterval)
+        intervalRow.addView(etInterval)
+        val unitFlow = FlowLayout(this).apply { setPadding(dp(8), 0, 0, 0) }
+        val unitChips = mutableListOf<Pair<RepeatUnit, TextView>>()
+        listOf(
+            RepeatUnit.DAY to "hari", RepeatUnit.WEEK to "minggu",
+            RepeatUnit.MONTH to "bulan", RepeatUnit.YEAR to "tahun"
+        ).forEach { (u, lbl) ->
+            val c = chip(lbl)
+            unitChips.add(u to c)
+            unitFlow.addView(c)
+        }
+        fun refreshUnit() = unitChips.forEach { (u, c) -> styleChip(c, u == repeatUnit, 10f) }
+        unitChips.forEach { (u, c) -> c.setOnClickListener { repeatUnit = u; refreshUnit() } }
+        refreshUnit()
+        intervalRow.addView(unitFlow)
+        customPanel.addView(intervalRow)
 
-        val basisRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 8, 0, 0) }
-        val basisBtns = mutableListOf<Pair<RepeatBasis, Button>>()
+        val basisFlow = FlowLayout(this).apply { setPadding(0, dp(8), 0, 0) }
+        val basisChips = mutableListOf<Pair<RepeatBasis, TextView>>()
         listOf(
             RepeatBasis.DUE_DATE to "dari jatuh tempo",
             RepeatBasis.COMPLETION_DATE to "dari selesai",
             RepeatBasis.SELECTED_DATE to "dari dipilih"
         ).forEach { (v, lbl) ->
-            val b = Button(this).apply {
-                text = lbl; setPadding(10, 4, 10, 4)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 6, 0) }
-            }
-            basisBtns.add(v to b); basisRow.addView(b)
+            val c = chip(lbl)
+            basisChips.add(v to c)
+            basisFlow.addView(c)
         }
-        fun refreshBasis() = basisBtns.forEach { (v, b) ->
-            val active = v == repeatBasis
-            TerminalTheme.styleText(b, if (active) palette.accent else palette.fg, 9f, active)
-            TerminalTheme.applySharpBorder(b, if (active) palette.accentSoft else palette.surface,
-                if (active) palette.accent else palette.border)
-        }
-        basisBtns.forEach { (v, b) -> b.setOnClickListener { repeatBasis = v; refreshBasis() } }
+        fun refreshBasis() = basisChips.forEach { (v, c) -> styleChip(c, v == repeatBasis, 10f) }
+        basisChips.forEach { (v, c) -> c.setOnClickListener { repeatBasis = v; refreshBasis() } }
         refreshBasis()
-        root.addView(HorizontalScrollView(this).apply { addView(basisRow) })
+        customPanel.addView(basisFlow)
 
-        val dayRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 8, 0, 0) }
-        val dayBtns = mutableListOf<Pair<Int, Button>>()
+        val dayFlow = FlowLayout(this).apply { setPadding(0, dp(8), 0, 0) }
+        val dayChips = mutableListOf<Pair<Int, TextView>>()
         listOf(
             Calendar.MONDAY to "Sen", Calendar.TUESDAY to "Sel", Calendar.WEDNESDAY to "Rab",
             Calendar.THURSDAY to "Kam", Calendar.FRIDAY to "Jum", Calendar.SATURDAY to "Sab",
             Calendar.SUNDAY to "Min"
         ).forEach { (v, lbl) ->
-            val b = Button(this).apply {
-                text = lbl; setPadding(12, 4, 12, 4)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 6, 0) }
+            val c = chip(lbl)
+            dayChips.add(v to c)
+            dayFlow.addView(c)
+        }
+        fun refreshDays() = dayChips.forEach { (v, c) -> styleChip(c, v in repeatDays, 10.5f) }
+        dayChips.forEach { (v, c) ->
+            c.setOnClickListener {
+                if (v in repeatDays) repeatDays.remove(v) else repeatDays.add(v)
+                refreshDays()
             }
-            dayBtns.add(v to b); dayRow.addView(b)
         }
-        fun refreshDays() = dayBtns.forEach { (v, b) ->
-            val active = v in repeatDays
-            TerminalTheme.styleText(b, if (active) palette.accent else palette.fg, 10f, active)
-            TerminalTheme.applySharpBorder(b, if (active) palette.accentSoft else palette.surface,
-                if (active) palette.accent else palette.border)
-        }
-        dayBtns.forEach { (v, b) -> b.setOnClickListener {
-            if (v in repeatDays) repeatDays.remove(v) else repeatDays.add(v); refreshDays()
-        } }
         refreshDays()
-        root.addView(HorizontalScrollView(this).apply { addView(dayRow) })
+        customPanel.addView(dayFlow)
+        jadwalBox.addView(customPanel)
 
-        // Notes
-        val etNotes = EditText(this).apply {
-            hint = "--CATATAN"
-            setText(editingTask?.notes ?: "")
-            minLines = 2
-            setPadding(16, 10, 16, 10)
+        fun refreshRep() {
+            repChips.forEach { (mode, c) -> styleChip(c, mode == repeatMode, 10.5f) }
+            customPanel.visibility = if (repeatMode == "kustom") View.VISIBLE else View.GONE
         }
-        TerminalTheme.styleText(etNotes, palette.fg, 12f)
-        etNotes.setHintTextColor(palette.fgMuted)
-        TerminalTheme.applySharpBorder(etNotes, palette.surface, palette.border)
+        repChips.forEach { (mode, c) ->
+            c.setOnClickListener {
+                repeatMode = mode
+                when (mode) {
+                    "tidak" -> repeatUnit = RepeatUnit.NONE
+                    "harian" -> { repeatUnit = RepeatUnit.DAY; repeatInterval = 1; repeatDays.clear() }
+                    "mingguan" -> { repeatUnit = RepeatUnit.WEEK; repeatInterval = 1 }
+                    "bulanan" -> { repeatUnit = RepeatUnit.MONTH; repeatInterval = 1 }
+                    "tahunan" -> { repeatUnit = RepeatUnit.YEAR; repeatInterval = 1 }
+                    "kerja" -> {
+                        repeatUnit = RepeatUnit.DAY; repeatInterval = 1
+                        repeatDays.clear()
+                        repeatDays.addAll(
+                            listOf(
+                                Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY,
+                                Calendar.THURSDAY, Calendar.FRIDAY
+                            )
+                        )
+                    }
+                    "kustom" -> if (repeatUnit == RepeatUnit.NONE) repeatUnit = RepeatUnit.WEEK
+                }
+                etInterval.setText(repeatInterval.toString())
+                refreshUnit(); refreshDays(); refreshRep()
+            }
+        }
+        refreshRep()
+
+        // Catatan
+        val notesLabel = label("--CATATAN")
+        root.addView(notesLabel)
+        jumpTargets["catatan"] = notesLabel
+        val etNotes = input("catatan...", editingTask?.notes ?: "", 11.5f).apply { minLines = 2 }
         root.addView(etNotes)
 
-        // Dynamic Subtasks
-        val subLabel = TextView(this).apply { text = "\n--SUBTASK"; setPadding(0, 8, 0, 6) }
-        TerminalTheme.styleText(subLabel, palette.fgMuted, 11f, true)
+        // Subtask
+        val subLabel = label("--SUBTASK")
         root.addView(subLabel)
-
+        jumpTargets["subtask"] = subLabel
         val subContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(subContainer)
 
@@ -357,60 +616,74 @@ class TaskFormActivity : AppCompatActivity() {
             subtasks.forEachIndexed { idx, st ->
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    setPadding(0, 4, 0, 4)
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(3), 0, dp(3))
                 }
-                val cb = CheckBox(this).apply {
-                    text = st.title
-                    isChecked = st.isDone
+                val tv = TextView(this).apply {
+                    text = "└─ " + (if (st.isDone) "[x] " else "[ ] ") + st.title
+                    includeFontPadding = false
+                    isClickable = true
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    setOnCheckedChangeListener { _, checked -> subtasks[idx] = st.copy(isDone = checked) }
+                    TerminalTheme.styleText(
+                        this, if (st.isDone) palette.fgMuted else palette.fg, 11f
+                    )
+                    setOnClickListener {
+                        subtasks[idx] = st.copy(isDone = !st.isDone)
+                        renderSubtasks()
+                    }
                 }
-                TerminalTheme.styleText(cb, palette.fg, 11f)
-                val del = Button(this).apply {
-                    text = "[X]"
-                    setOnClickListener { subtasks.removeAt(idx); renderSubtasks() }
-                }
-                TerminalTheme.styleText(del, palette.danger, 10f, true)
+                val del = chip("×")
+                TerminalTheme.styleText(del, palette.danger, 12f, true)
                 TerminalTheme.applySharpBorder(del, palette.surface, palette.border)
-                row.addView(cb)
+                del.setOnClickListener { subtasks.removeAt(idx); renderSubtasks() }
+                row.addView(tv)
                 row.addView(del)
                 subContainer.addView(row)
             }
         }
         renderSubtasks()
 
-        val addSubRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 6, 0, 16) }
-        val etSub = EditText(this).apply {
-            hint = "Tambah subtask..."
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, 8, 0) }
-            setPadding(12, 8, 12, 8)
+        val addSubRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, 0)
         }
-        TerminalTheme.styleText(etSub, palette.fg, 11f)
-        etSub.setHintTextColor(palette.fgMuted)
-        TerminalTheme.applySharpBorder(etSub, palette.surface, palette.border)
-        val btnAddSub = Button(this).apply {
-            text = "+ SUB"
-            setOnClickListener {
-                val t = etSub.text.toString().trim()
-                if (t.isNotEmpty()) {
-                    subtasks.add(SubTask(title = t))
-                    etSub.setText("")
-                    renderSubtasks()
-                }
+        val etSub = input("tambah subtask...", "", 11f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { rightMargin = dp(6) }
+        }
+        val btnAddSub = chip("+ tambah subtask")
+        styleChip(btnAddSub, true, 10.5f)
+        btnAddSub.setOnClickListener {
+            val t = etSub.text.toString().trim()
+            if (t.isNotEmpty()) {
+                subtasks.add(SubTask(title = t))
+                etSub.setText("")
+                renderSubtasks()
             }
         }
-        TerminalTheme.styleText(btnAddSub, palette.accent, 11f, true)
-        TerminalTheme.applySharpBorder(btnAddSub, palette.surface, palette.border)
         addSubRow.addView(etSub)
         addSubRow.addView(btnAddSub)
         root.addView(addSubRow)
 
-        // Save
-        val btnSave = Button(this).apply {
+        // Simpan: aksen tapi ramping, huruf kecil
+        val btnSave = TextView(this).apply {
             text = if (editingTask == null) "$ simpan task" else "$ update task"
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setPadding(0, dp(11), 0, dp(11))
+            isClickable = true
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(16) }
+            TerminalTheme.styleText(this, palette.onAccent, 12.5f, true)
+            TerminalTheme.applySharpBorder(this, palette.accent, palette.accent)
             setOnClickListener {
                 val title = etTitle.text.toString().trim()
                 if (title.isEmpty()) return@setOnClickListener
+                if (repeatMode == "kustom") {
+                    repeatInterval = etInterval.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
+                }
                 val task = (editingTask ?: TaskItem(title = title)).copy(
                     title = title,
                     categoryCode = selectedCat,
@@ -420,10 +693,10 @@ class TaskFormActivity : AppCompatActivity() {
                     timeMinute = selectedMinute,
                     priority = priority,
                     reminderMinutes = reminderMinutes,
-                    reminderEnabled = cbReminder.isChecked || reminderMinutes >= 0,
-                    constantReminder = cbConstant.isChecked,
+                    reminderEnabled = reminderOn || reminderMinutes >= 0,
+                    constantReminder = constantOn,
                     repeatUnit = repeatUnit,
-                    repeatInterval = etInterval.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1,
+                    repeatInterval = repeatInterval,
                     repeatBasis = repeatBasis,
                     repeatDays = repeatDays.toList(),
                     notes = etNotes.text.toString().trim(),
@@ -433,13 +706,20 @@ class TaskFormActivity : AppCompatActivity() {
                 finish()
             }
         }
-        TerminalTheme.styleText(btnSave, palette.onAccent, 13f, true)
-        TerminalTheme.applySharpBorder(btnSave, palette.accent, palette.border)
         root.addView(btnSave)
 
         if (editingTask != null) {
-            val btnDelete = Button(this).apply {
+            val btnDelete = TextView(this).apply {
                 text = "$ rm hapus task ini"
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setPadding(0, dp(9), 0, dp(9))
+                isClickable = true
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(8) }
+                TerminalTheme.styleText(this, palette.danger, 11.5f, true)
+                TerminalTheme.applySharpBorder(this, palette.surface, palette.danger)
                 setOnClickListener {
                     android.app.AlertDialog.Builder(this@TaskFormActivity)
                         .setTitle("Hapus task?")
@@ -450,8 +730,6 @@ class TaskFormActivity : AppCompatActivity() {
                         .setNegativeButton("batal", null).show()
                 }
             }
-            TerminalTheme.styleText(btnDelete, palette.danger, 12f, true)
-            TerminalTheme.applySharpBorder(btnDelete, palette.surface, palette.danger)
             root.addView(btnDelete)
         }
     }
