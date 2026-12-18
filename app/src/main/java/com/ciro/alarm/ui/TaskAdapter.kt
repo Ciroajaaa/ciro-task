@@ -282,7 +282,9 @@ class TaskAdapter(
         else "tanpa tanggal"
         val timeStr = if (item.dateMillis > 0 && item.timeHour >= 0)
             String.format(Locale.getDefault(), " %02d:%02d", item.timeHour, item.timeMinute) else ""
-        // Baris 1: kategori + tanggal/jam saja. Baris 2: ulangi + pengingat.
+        // Urutan kartu: baris 1 kategori + tanggal/jam; baris 2 #tag + pin
+        // lalu ulangi + pengingat; baris 3 catatan; baris 4 subtask
+        // (noteTv & subsWrap di bawah meta2Tv di layout main).
         h.metaTv.text = "${categoryName(item.categoryCode).lowercase()}  $dateStr$timeStr"
         TerminalTheme.styleText(h.metaTv, palette.fgMuted, 10.5f, false)
         val sb2 = SpannableStringBuilder()
@@ -294,6 +296,8 @@ class TaskAdapter(
             sb2.setSpan(StyleSpan(Typeface.BOLD), start, sb2.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         val snoozed = !item.isDone && item.snoozeUntilMillis > System.currentTimeMillis()
+        item.tags.forEach { addTag("#$it", palette.amber) }
+        if (item.pinned) addTag("📌", palette.amber)
         if (item.repeatUnit != RepeatUnit.NONE) addTag("↻ ${repeatLabel(item)}", palette.accent)
         if (snoozed || item.constantReminder || item.reminderEnabled) addTag(
             when {
@@ -305,8 +309,6 @@ class TaskAdapter(
             },
             palette.amber
         )
-        item.tags.forEach { addTag("#$it", palette.amber) }
-        if (item.pinned) addTag("📌", palette.amber)
         if (item.wontDo) addTag("[SKIP · tidak dilakukan]", palette.accent)
         h.meta2Tv.text = sb2
         h.meta2Tv.visibility = if (sb2.isEmpty()) View.GONE else View.VISIBLE
