@@ -905,7 +905,17 @@ class TaskFormActivity : AppCompatActivity() {
             background = dashedBg()
             isClickable = true
         }
+        // Satu editor subtask saja yang boleh terbuka. Klik "+ tambah subtask"
+        // saat editor masih terbuka = simpan yang sekarang, baru buka berikutnya.
+        // Tanpa ini, klik kedua menumpuk editor dan editor lama kehilangan fokus
+        // di tengah requestFocus editor baru -> commit-nya me-render ulang
+        // subContainer dan membuang baris yang sedang mengambil fokus (force close).
+        var subEditorOpen = false
+        var commitOpenSub: (() -> Unit)? = null
         btnAddSub.setOnClickListener {
+            if (subEditorOpen) commitOpenSub?.invoke()
+            if (subEditorOpen) return@setOnClickListener
+            subEditorOpen = true
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -921,18 +931,39 @@ class TaskFormActivity : AppCompatActivity() {
             fun commit() {
                 if (committed) return
                 committed = true
+                subEditorOpen = false
+                commitOpenSub = null
+                // Lepas listener + fokus dulu sebelum barisnya dibuang render,
+                // supaya tidak ada callback fokus yang jalan di view yang sudah lepas.
+                et.onFocusChangeListener = null
+                et.clearFocus()
                 val t = et.text.toString().trim()
                 if (t.isNotEmpty()) subtasks.add(SubTask(title = t))
                 renderSubtasks()
             }
+            commitOpenSub = { commit() }
             et.setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { commit(); true } else false
+                // post: jangan buang EditText di tengah aksi IME.
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { et.post { commit() }; true } else false
             }
-            et.setOnFocusChangeListener { _, has -> if (!has) commit() }
+            et.setOnFocusChangeListener { _, has ->
+                TerminalTheme.applySharpBorder(et, palette.surface, if (has) palette.accent else palette.border)
+                // post: jangan render ulang di tengah perubahan fokus. Kalau fokus
+                // hilang karena klik "+ tambah subtask", handler tombol sudah
+                // commit duluan secara sinkron, jadi post ini tinggal no-op.
+                if (!has) et.post { commit() }
+            }
             val cancel = chip("×")
             TerminalTheme.styleText(cancel, palette.danger, 12f, true)
             TerminalTheme.applySharpBorder(cancel, palette.surface, palette.border)
-            cancel.setOnClickListener { committed = true; renderSubtasks() }
+            cancel.setOnClickListener {
+                committed = true
+                subEditorOpen = false
+                commitOpenSub = null
+                et.onFocusChangeListener = null
+                et.clearFocus()
+                renderSubtasks()
+            }
             row.addView(et); row.addView(cancel)
             subContainer.addView(row)
             et.requestFocus()
