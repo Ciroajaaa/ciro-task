@@ -8,6 +8,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -37,6 +41,7 @@ import com.ciro.alarm.data.TaskItem
 import com.ciro.alarm.data.TaskRepository
 import com.ciro.alarm.data.TerminalThemeMode
 import com.ciro.alarm.data.deleteCategory
+import com.ciro.alarm.ui.FlowLayout
 import com.ciro.alarm.ui.TaskAdapter
 import com.ciro.alarm.ui.TaskFormActivity
 import com.ciro.alarm.ui.TaskRow
@@ -93,6 +98,30 @@ class MainActivity : AppCompatActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_NOTIF && ::root.isInitialized) renderAll()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_IMPORT_SOUND || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        runCatching {
+            contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val name = runCatching {
+            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
+            }
+        }.getOrNull() ?: "Nada impor"
+        settingsPrefs().edit()
+            .putString("sound_custom_uri", uri.toString())
+            .putString("sound_custom_name", name)
+            .putString("sound_sel", "custom")
+            .apply()
+        toastInfo("nada impor: $name")
+        if (::root.isInitialized) renderAll()
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -271,7 +300,7 @@ class MainActivity : AppCompatActivity() {
             "Kalender" -> content.addView(kalenderPage())
             "Stats" -> content.addView(statsPage())
             "Riwayat" -> content.addView(riwayatPage())
-            else -> content.addView(scrollPage(profilPage()))
+            else -> content.addView(profilPage())
         }
     }
 
@@ -826,11 +855,11 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- STATS ----------
     private fun catColor(code: String): Int = when (code) {
-        "DEF" -> android.graphics.Color.parseColor("#29B6F6")
+        "DEF" -> android.graphics.Color.parseColor("#00D4FF")
         "FAM" -> android.graphics.Color.parseColor("#FFB000")
-        "EDU" -> android.graphics.Color.parseColor("#EF5350")
+        "EDU" -> android.graphics.Color.parseColor("#FF5555")
         "PET" -> android.graphics.Color.parseColor("#33FF66")
-        "MED" -> android.graphics.Color.parseColor("#AB47BC")
+        "MED" -> android.graphics.Color.parseColor("#B967FF")
         else -> listOf("#26A69A", "#FF7043", "#5C6BC0", "#9CCC65", "#EC407A")[
             (code.hashCode() and 0x7fffffff) % 5].let { android.graphics.Color.parseColor(it) }
     }
@@ -843,13 +872,15 @@ class MainActivity : AppCompatActivity() {
         return android.graphics.Color.rgb(ch(16), ch(8), ch(0))
     }
 
-    private inner class DonutView(private val slices: List<Pair<Int, Float>>) : View(this@MainActivity) {
+    private inner class DonutView(
+        private val slices: List<Pair<Int, Float>>, private val strokeDp: Int = 17
+    ) : View(this@MainActivity) {
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             style = android.graphics.Paint.Style.STROKE
         }
         override fun onDraw(canvas: android.graphics.Canvas) {
             super.onDraw(canvas)
-            val stroke = dp(17).toFloat()
+            val stroke = dp(strokeDp).toFloat()
             paint.strokeWidth = stroke
             val inset = stroke / 2 + dp(2)
             val rect = android.graphics.RectF(inset, inset, width - inset, height - inset)
@@ -1352,26 +1383,347 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------- PROFIL ----------
-    private fun profilPage(): LinearLayout {
-        val box = pageBox()
-        box.addView(label("\$ profil --ciro", 13f, palette.accent))
-        val modeName = when (repo.getThemeMode()) {
-            TerminalThemeMode.DARK_GREEN -> "HITAM-HIJAU"
-            TerminalThemeMode.DARK_AMBER -> "HITAM-AMBER"
-            TerminalThemeMode.LIGHT -> "PUTIH"
+    // Dibangun ulang persis mockup (view-profile): whoami, pstat, kategori,
+    // set-row, notif preview live, aksi geser, suara, widget. Nilai dari CSS
+    // mockup (1rem = 16sp): sec-head .78rem, set-row .78rem, pick .72rem, dst.
+    private fun settingsPrefs() = getSharedPreferences("ciro_task_settings", Context.MODE_PRIVATE)
+
+    private fun secHead(title: String, tag: String?): LinearLayout {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(12), 0, dp(6)) }
         }
-        box.addView(settingRow("tema", modeName) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            setPadding(dp(1), 0, dp(1), dp(4))
+        }
+        row.addView(TextView(this).apply {
+            // ::before "> " warna amber (rose), judul aksen uppercase ls .05
+            text = android.text.SpannableString("> ${title.uppercase()}").apply {
+                setSpan(android.text.style.ForegroundColorSpan(palette.amber), 0, 1,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            letterSpacing = 0.05f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            TerminalTheme.styleText(this, palette.accent, 12.5f, true)
+        })
+        if (tag != null) row.addView(TextView(this).apply {
+            text = "[$tag]"
+            TerminalTheme.styleText(this, palette.fgMuted, 11.8f, true)
+        })
+        wrap.addView(row)
+        wrap.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                setColor(android.graphics.Color.TRANSPARENT)
+                setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
+            }
+        })
+        return wrap
+    }
+
+    private fun dashedBtn(text: String, onClick: () -> Unit): TextView = TextView(this).apply {
+        this.text = TerminalTheme.amberDollar(text, palette)
+        gravity = Gravity.CENTER
+        minHeight = dp(30)
+        setPadding(dp(8), dp(6), dp(8), dp(6))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, dp(2), 0, dp(5)) }
+        TerminalTheme.styleText(this, palette.accent, 12.2f, true)
+        background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = 2f * resources.displayMetrics.density
+            setColor(android.graphics.Color.TRANSPARENT)
+            setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
+        }
+        setOnClickListener { onClick() }
+    }
+
+    private fun pickChip(text: String, on: Boolean, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            this.text = text
+            gravity = Gravity.CENTER
+            minHeight = dp(26)
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            tag = text
+            TerminalTheme.styleText(this, if (on) palette.accent else palette.fg, 11.5f, on)
+            TerminalTheme.applySharpBorder(
+                this, if (on) palette.accentSoft else palette.surfaceAlt,
+                if (on) palette.accent else palette.border, dp(1)
+            )
+            setOnClickListener { onClick() }
+        }
+
+    private fun restylePickRow(row: FlowLayout, selected: String) {
+        for (i in 0 until row.childCount) {
+            val chip = row.getChildAt(i) as TextView
+            val on = chip.tag == selected
+            TerminalTheme.styleText(chip, if (on) palette.accent else palette.fg, 11.5f, on)
+            TerminalTheme.applySharpBorder(
+                chip, if (on) palette.accentSoft else palette.surfaceAlt,
+                if (on) palette.accent else palette.border, dp(1)
+            )
+        }
+    }
+
+    private fun nsLabel(text: String): TextView = TextView(this).apply {
+        this.text = "--${text.uppercase()}"
+        letterSpacing = 0.05f
+        setPadding(0, dp(10), 0, dp(5))
+        TerminalTheme.styleText(this, palette.fgMuted, 10.6f, true)
+    }
+
+    private fun nsHint(text: String): TextView = TextView(this).apply {
+        this.text = android.text.SpannableString("// $text").apply {
+            setSpan(android.text.style.ForegroundColorSpan(palette.amber), 0, 2,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, 2,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        setLineSpacing(0f, 1.5f)
+        setPadding(0, dp(5), 0, 0)
+        TerminalTheme.styleText(this, palette.fgMuted, 10.9f, false)
+    }
+
+    private fun setBox(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(9), dp(9), dp(9), dp(9))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, 0, 0, dp(12)) }
+        TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
+    }
+
+    private fun catColorOf(code: String, index: Int): Int {
+        val known = mapOf(
+            "DEF" to "#00D4FF", "FAM" to "#FFB000", "EDU" to "#FF5555",
+            "PET" to "#33FF66", "MED" to "#B967FF"
+        )
+        val cycle = listOf("#33FF66", "#FFB000", "#00D4FF", "#FF5555", "#B967FF",
+            "#FF8C42", "#4DD0A6", "#E8E84A", "#F2F2F2", "#8A9A5B")
+        return android.graphics.Color.parseColor(known[code] ?: cycle[index % cycle.size])
+    }
+
+    private fun streakDays(tasks: List<TaskItem>): Int {
+        val days = tasks.filter { it.isDone && it.completedAtMillis > 0 }
+            .map { startOfDay(it.completedAtMillis) }.toSet()
+        var day = startOfDay(System.currentTimeMillis())
+        if (day !in days) day -= 86_400_000L
+        var streak = 0
+        while (day in days) { streak++; day -= 86_400_000L }
+        return streak
+    }
+
+    private fun profilPage(): View {
+        val frame = FrameLayout(this)
+        val box = pageBox()
+        val tasks = repo.getTasks()
+        val cats = repo.getCategories()
+        val prefs = settingsPrefs()
+
+        // ----- prof-head: [ciro] $ whoami -> ciro -----
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(4), 0, dp(12)) }
+        }
+        head.addView(TextView(this).apply {
+            text = "[ciro]"
+            gravity = Gravity.CENTER
+            letterSpacing = 0.02f
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                .apply { setMargins(0, 0, dp(10), 0) }
+            TerminalTheme.styleText(this, palette.accent, 10.9f, true)
+            TerminalTheme.applySharpBorder(this, palette.surfaceAlt, palette.border, dp(1))
+        })
+        val headText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        headText.addView(TextView(this).apply {
+            text = android.text.SpannableString("\$ whoami → ciro").apply {
+                setSpan(android.text.style.ForegroundColorSpan(palette.amber), 0, 10,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.RelativeSizeSpan(0.85f), 0, 10,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            TerminalTheme.styleText(this, palette.accent, 14.7f, true)
+        })
+        val uptimeDays = runCatching {
+            val installed = packageManager.getPackageInfo(packageName, 0).firstInstallTime
+            maxOf(1L, (System.currentTimeMillis() - installed) / 86_400_000L)
+        }.getOrDefault(1L)
+        headText.addView(TextView(this).apply {
+            text = "uid=1000 · uptime ${uptimeDays}d · shell /bin/task"
+            setPadding(0, dp(2), 0, 0)
+            TerminalTheme.styleText(this, palette.fgMuted, 11.2f, false)
+        })
+        head.addView(headText)
+        box.addView(head)
+
+        // ----- prof-stats: total / streak / tuntas (data asli) -----
+        val doneCount = tasks.count { it.isDone }
+        val tuntasPct = if (tasks.isEmpty()) 0 else doneCount * 100 / tasks.size
+        val statsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(12)) }
+        }
+        listOf(
+            tasks.size.toString() to "TOTAL TASK",
+            streakDays(tasks).toString() to "HARI STREAK",
+            "$tuntasPct%" to "TUNTAS"
+        ).forEachIndexed { i, (value, labelText) ->
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(8), dp(7), dp(8), dp(7))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { if (i > 0) setMargins(dp(5), 0, 0, 0) }
+                TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
+            }
+            cell.addView(TextView(this).apply {
+                text = value
+                TerminalTheme.styleText(this, palette.accent, 16f, true)
+            })
+            cell.addView(TextView(this).apply {
+                text = labelText
+                letterSpacing = 0.04f
+                TerminalTheme.styleText(this, palette.fgMuted, 9.9f, false)
+            })
+            statsRow.addView(cell)
+        }
+        box.addView(statsRow)
+
+        // ----- KATEGORI --KELOLA -----
+        box.addView(secHead("kategori --kelola", cats.size.toString()))
+        cats.forEachIndexed { index, c ->
+            val count = tasks.count { it.categoryCode == c.code }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 0, dp(5)) }
+                TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
+            }
+            row.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(14), dp(14))
+                    .apply { setMargins(0, 0, dp(8), 0) }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = 2f * resources.displayMetrics.density
+                    setColor(catColorOf(c.code, index))
+                    setStroke(dp(1), palette.border)
+                }
+            })
+            row.addView(catChip(c.code).apply {
+                (layoutParams as LinearLayout.LayoutParams).setMargins(0, 0, dp(8), 0)
+            })
+            row.addView(TextView(this).apply {
+                text = c.name.lowercase()
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, dp(6), 0) }
+                TerminalTheme.styleText(this, palette.fg, 12.2f, true)
+            })
+            row.addView(TextView(this).apply {
+                text = "[$count task]"
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                TerminalTheme.styleText(this, palette.fgMuted, 10.9f, false)
+            })
+            fun cmgrBtn(text: String, danger: Boolean, onClick: () -> Unit) = TextView(this).apply {
+                this.text = text
+                gravity = Gravity.CENTER
+                minHeight = dp(24)
+                setPadding(dp(7), dp(3), dp(7), dp(3))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(dp(4), 0, 0, 0) }
+                TerminalTheme.styleText(this, if (danger) palette.amber else palette.fg, 10.9f, true)
+                TerminalTheme.applySharpBorder(this, palette.surfaceAlt, palette.border, dp(1))
+                setOnClickListener { onClick() }
+            }
+            row.addView(cmgrBtn("edit", false) { editCategoryDialog(c.code, c.name) })
+            row.addView(cmgrBtn("rm", true) {
+                if (c.code == "DEF") toastInfo("ERR: DEF = fallback, tidak bisa dihapus")
+                else AlertDialog.Builder(this)
+                    .setTitle("rm ${c.code}?")
+                    .setMessage("$count task pindah ke DEF.")
+                    .setPositiveButton("ya, hapus") { _, _ -> repo.deleteCategory(c.code); renderAll() }
+                    .setNegativeButton("batal", null).show()
+            })
+            box.addView(row)
+        }
+        box.addView(dashedBtn("+ kategori baru") { editCategoryDialog(null, "") }
+            .apply { (layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(2), 0, dp(12)) })
+
+        // ----- set-rows -----
+        fun setRow(tile: String, text: String, chev: String, onClick: () -> Unit): LinearLayout {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(9), dp(7), dp(9), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 0, dp(5)) }
+                TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
+                setOnClickListener { onClick() }
+            }
+            row.addView(TextView(this).apply {
+                this.text = tile
+                gravity = Gravity.CENTER
+                letterSpacing = 0.04f
+                minimumWidth = dp(34)
+                minHeight = dp(20)
+                setPadding(dp(5), dp(2), dp(5), dp(2))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, dp(9), 0) }
+                TerminalTheme.styleText(this, palette.accent, 9.6f, true)
+                TerminalTheme.applySharpBorder(this, palette.surfaceAlt, palette.border, dp(1))
+            })
+            row.addView(TextView(this).apply {
+                this.text = text
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                TerminalTheme.styleText(this, palette.fg, 12.5f, false)
+            })
+            row.addView(TextView(this).apply {
+                this.text = chev
+                TerminalTheme.styleText(this, palette.fgMuted, 11.5f, false)
+            })
+            return row
+        }
+        val (themeTile, themeLabel) = when (repo.getThemeMode()) {
+            TerminalThemeMode.DARK_GREEN -> "HIJAU" to "tema --hitam-hijau"
+            TerminalThemeMode.DARK_AMBER -> "AMBER" to "tema --hitam-amber"
+            TerminalThemeMode.LIGHT -> "PUTIH" to "tema --putih"
+        }
+        box.addView(setRow(themeTile, themeLabel, "ganti ›") {
             val modes = TerminalThemeMode.values()
             repo.setThemeMode(modes[(repo.getThemeMode().ordinal + 1) % modes.size])
             renderAll()
         })
-        box.addView(settingRow("tes alarm", "--bunyi") {
+        box.addView(setRow("BELL", "pengingat --cron", "07.00 ›") {
+            toastInfo("Pengingat aktif jam 07.00 & 19.00")
+        })
+        box.addView(setRow("ALRM", "tes alarm --bunyi", "preview ›") {
             startActivity(Intent(this, AlarmActivity::class.java))
         })
+        box.addView(setRow("CAL", "sync --calendar", "›") {
+            toastInfo("Sinkronisasi kalender — belum tersambung")
+        })
+        box.addView(setRow("LANG", "locale", "Indonesia ›") {
+            toastInfo("locale: Indonesia")
+        })
 
-        // ---------- IZIN ALARM: tinggal klik-klik ----------
-        box.addView(label("\$ izin --alarm"))
-        // Status anti-kill persis layar asli sebelum mockup.
+        // ----- IZIN --ALARM (anti-kill, tetap fungsional) -----
+        box.addView(secHead("izin --alarm", "anti-kill"))
         val nextAlarm = getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
             .getLong("next_alarm", 0L)
         val nextAlarmText = if (nextAlarm > System.currentTimeMillis())
@@ -1393,51 +1745,575 @@ class MainActivity : AppCompatActivity() {
         box.addView(permissionRow("baterai tanpa batas", batteryUnrestricted()) { requestBattery() })
         box.addView(permissionRow("tampil di atas aplikasi lain", overlayGranted()) { requestOverlay() })
 
-        box.addView(label("\$ kategori --kelola"))
-        val tasks = repo.getTasks()
-        repo.getCategories().forEach { c ->
-            val count = tasks.count { it.categoryCode == c.code }
+        // ----- NOTIF --PEMBERITAHUAN -----
+        box.addView(secHead("notif --pemberitahuan", "android"))
+        var notifDetail = prefs.getString("notif_detail", "show") ?: "show"
+        var notifSticky = prefs.getBoolean("notif_sticky", true)
+        var notifBtn1 = prefs.getString("notif_btn1", "Selesai") ?: "Selesai"
+        var notifBtn2 = prefs.getString("notif_btn2", "Tunda") ?: "Tunda"
+
+        val shade = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(10)) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 6f * resources.displayMetrics.density
+                setColor(android.graphics.Color.parseColor("#7D9AB0"))
+                setStroke(dp(1), palette.border)
+            }
+        }
+        val shadeTop = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(2), 0, dp(2), dp(8))
+        }
+        shadeTop.addView(TextView(this).apply {
+            text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            TerminalTheme.styleText(this, android.graphics.Color.WHITE, 10.9f, true)
+        })
+        shadeTop.addView(TextView(this).apply {
+            text = "▲ ◉ ▭"
+            letterSpacing = 0.12f
+            TerminalTheme.styleText(this, android.graphics.Color.WHITE, 9.6f, true)
+        })
+        shade.addView(shadeTop)
+        val notifCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(11), dp(12), dp(9))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 12f * resources.displayMetrics.density
+                setColor(android.graphics.Color.WHITE)
+            }
+            elevation = dp(2).toFloat()
+        }
+        val stickyTag = TextView(this).apply {
+            text = "MENEMPEL"
+            letterSpacing = 0.04f
+            setPadding(dp(5), dp(1), dp(5), dp(1))
+            TerminalTheme.styleText(this, palette.amber, 9f, true)
+            TerminalTheme.applySharpBorder(this, palette.accentSoft, palette.amber, dp(1))
+        }
+        val notifHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        notifHead.addView(TextView(this).apply {
+            text = "✓"
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+                .apply { setMargins(0, 0, dp(6), 0) }
+            TerminalTheme.styleText(this, android.graphics.Color.parseColor("#2563EB"), 9.9f, true)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(android.graphics.Color.parseColor("#FFF7E6"))
+                setStroke(dp(2), android.graphics.Color.parseColor("#F5A623"))
+            }
+        })
+        notifHead.addView(TextView(this).apply {
+            text = "CiroTask"
+            setPadding(0, 0, dp(6), 0)
+            TerminalTheme.styleText(this, android.graphics.Color.parseColor("#2563EB"), 10.9f, true)
+        })
+        notifHead.addView(TextView(this).apply {
+            text = "· Sekarang"
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            TerminalTheme.styleText(this, android.graphics.Color.parseColor("#6B7280"), 10.9f, false)
+        })
+        notifHead.addView(stickyTag)
+        notifCard.addView(notifHead)
+        notifCard.addView(TextView(this).apply {
+            text = "Belanja di supermarket"
+            setPadding(0, dp(6), 0, 0)
+            setLineSpacing(0f, 1.35f)
+            TerminalTheme.styleText(this, android.graphics.Color.parseColor("#111111"), 14.1f, true)
+        })
+        val notifDetailTv = TextView(this).apply {
+            text = "FAM keluarga · Hari ini 12:30 · pengingat tepat waktu"
+            setPadding(0, dp(3), 0, 0)
+            setLineSpacing(0f, 1.45f)
+            TerminalTheme.styleText(this, android.graphics.Color.parseColor("#6B7280"), 10.9f, false)
+        }
+        notifCard.addView(notifDetailTv)
+        val notifActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        fun notifActionBtn(): TextView = TextView(this).apply {
+            minHeight = dp(24)
+            setPadding(0, dp(2), dp(18), dp(2))
+            TerminalTheme.styleText(this, android.graphics.Color.parseColor("#2563EB"), 12.2f, true)
+        }
+        val action1 = notifActionBtn()
+        val action2 = notifActionBtn()
+        fun notifActionToast(labelText: String) = toastInfo(when (labelText) {
+            "Selesai" -> "[x] SELESAI — dari notif"
+            "Tunda" -> "snooze — notif ditunda dari bilah status"
+            "Buka" -> "\$ buka task dari notif"
+            else -> "\$ notif dimatikan"
+        })
+        action1.setOnClickListener { notifActionToast(notifBtn1) }
+        action2.setOnClickListener { notifActionToast(notifBtn2) }
+        notifActions.addView(action1); notifActions.addView(action2)
+        notifCard.addView(notifActions)
+        shade.addView(notifCard)
+        box.addView(shade)
+
+        val notifBox = setBox()
+        val stickySwitch = TextView(this).apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(18))
+        }
+        val stickyHint = nsHint("")
+        fun renderNotifPreview() {
+            notifDetailTv.visibility = if (notifDetail == "show") View.VISIBLE else View.GONE
+            action1.text = notifBtn1
+            action2.text = notifBtn2
+            stickyTag.visibility = if (notifSticky) View.VISIBLE else View.GONE
+            stickyHint.text = android.text.SpannableString(
+                "// " + if (notifSticky)
+                    "notif tetap di bilah status sampai kamu ambil tindakan — ga bisa digeser hilang."
+                else "notif bisa digeser hilang dari bilah status kayak notif biasa."
+            ).apply {
+                setSpan(android.text.style.ForegroundColorSpan(palette.amber), 0, 2,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            stickySwitch.text = if (notifSticky) "ON" else "OFF"
+            TerminalTheme.styleText(
+                stickySwitch,
+                if (notifSticky) palette.onAccent else palette.fgMuted, 9.3f, true
+            )
+            TerminalTheme.applySharpBorder(
+                stickySwitch,
+                if (notifSticky) palette.accent else android.graphics.Color.TRANSPARENT,
+                if (notifSticky) palette.accent else palette.border, dp(1)
+            )
+        }
+        notifBox.addView(nsLabel("Rincian Notifikasi").apply { setPadding(0, 0, 0, dp(5)) })
+        val detailRow = FlowLayout(this)
+        detailRow.addView(pickChip("Tampilkan", notifDetail == "show") {
+            notifDetail = "show"
+            prefs.edit().putString("notif_detail", notifDetail).apply()
+            restylePickRow(detailRow, "Tampilkan"); renderNotifPreview()
+            toastInfo("Rincian notif: Tampilkan")
+        })
+        detailRow.addView(pickChip("Sembunyikan", notifDetail == "hide") {
+            notifDetail = "hide"
+            prefs.edit().putString("notif_detail", notifDetail).apply()
+            restylePickRow(detailRow, "Sembunyikan"); renderNotifPreview()
+            toastInfo("Rincian notif: Sembunyikan")
+        })
+        notifBox.addView(detailRow)
+        notifBox.addView(nsLabel("Pengingat yang Menempel"))
+        val stickyRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(5), 0, 0) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 2f * resources.displayMetrics.density
+                setColor(palette.surfaceAlt)
+                setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
+            }
+            setOnClickListener {
+                notifSticky = !notifSticky
+                prefs.edit().putBoolean("notif_sticky", notifSticky).apply()
+                renderNotifPreview()
+                toastInfo(if (notifSticky) "Pengingat menempel: ON" else "Pengingat menempel: OFF")
+            }
+        }
+        stickyRow.addView(TextView(this).apply {
+            text = "Pengingat Menempel"
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            TerminalTheme.styleText(this, palette.fg, 12.2f, true)
+        })
+        stickyRow.addView(stickySwitch)
+        notifBox.addView(stickyRow)
+        notifBox.addView(stickyHint)
+        fun notifBtnRow(labelText: String, current: () -> String, set: (String) -> Unit): FlowLayout {
+            notifBox.addView(nsLabel(labelText))
+            val row = FlowLayout(this)
+            listOf("Selesai", "Tunda", "Buka", "Matikan").forEach { opt ->
+                row.addView(pickChip(opt, current() == opt) {
+                    set(opt)
+                    restylePickRow(row, opt); renderNotifPreview()
+                })
+            }
+            notifBox.addView(row)
+            return row
+        }
+        notifBtnRow("Tombol Notifikasi Tugas — Tombol 1", { notifBtn1 }) {
+            notifBtn1 = it
+            prefs.edit().putString("notif_btn1", it).apply()
+            toastInfo("Tombol 1 notif: $it")
+        }
+        notifBtnRow("Tombol Notifikasi Tugas — Tombol 2", { notifBtn2 }) {
+            notifBtn2 = it
+            prefs.edit().putString("notif_btn2", it).apply()
+            toastInfo("Tombol 2 notif: $it")
+        }
+        notifBox.addView(nsHint("preview di atas langsung berubah ngikutin pilihan ini."))
+        box.addView(notifBox)
+        renderNotifPreview()
+
+        // ----- AKSI --GESER -----
+        box.addView(secHead("aksi --geser", "swipe"))
+        val swipeBox = setBox()
+        swipeBox.addView(nsHint(
+            "geser task di daftar: setengah = tombol aksi muncul · geser penuh (>60%) " +
+                "kanan = langsung selesai · geser penuh kiri = langsung hapus."
+        ).apply { setPadding(0, 0, 0, dp(4)) })
+        val swipeOpts = listOf(
+            "selesai" to "Selesai", "tanggal" to "Tanggal", "pin" to "Pin",
+            "wontdo" to "Tidak Akan Dilakukan", "hapus" to "Hapus", "none" to "Kosong"
+        )
+        val swipeDefaults = mapOf(
+            "right" to listOf("selesai", "tanggal"),
+            "left" to listOf("wontdo", "pin", "hapus")
+        )
+        fun swipeSlot(side: String, index: Int): String =
+            prefs.getString("swipe_${side}_$index", swipeDefaults.getValue(side)[index])
+                ?: swipeDefaults.getValue(side)[index]
+        val swipeRows = mutableListOf<Triple<String, Int, FlowLayout>>()
+        listOf(
+            Triple("right", "Geser ke kanan →", listOf("Kiri", "Kanan")),
+            Triple("left", "Geser ke kiri ←", listOf("Kiri", "Tengah", "Kanan"))
+        ).forEach { (side, title, slots) ->
+            swipeBox.addView(nsLabel(title))
+            slots.forEachIndexed { i, slotName ->
+                swipeBox.addView(TextView(this).apply {
+                    text = "--$slotName"
+                    setPadding(0, dp(6), 0, dp(5))
+                    TerminalTheme.styleText(this, palette.fgMuted, 10.6f, true)
+                })
+                val row = FlowLayout(this)
+                val selectedLabel = swipeOpts.first { it.first == swipeSlot(side, i) }.second
+                swipeOpts.forEach { (opt, optLabel) ->
+                    row.addView(pickChip(optLabel, selectedLabel == optLabel) {
+                        prefs.edit().putString("swipe_${side}_$i", opt).apply()
+                        restylePickRow(row, optLabel)
+                        toastInfo(
+                            "aksi geser ${if (side == "right") "kanan" else "kiri"} · " +
+                                "${slotName.lowercase()} = $optLabel"
+                        )
+                    })
+                }
+                swipeRows += Triple(side, i, row)
+                swipeBox.addView(row)
+            }
+        }
+        swipeBox.addView(dashedBtn("\$ setel ulang ke bawaan default") {
+            val edit = prefs.edit()
+            swipeDefaults.forEach { (side, slots) ->
+                slots.forEachIndexed { i, opt -> edit.putString("swipe_${side}_$i", opt) }
+            }
+            edit.apply()
+            swipeRows.forEach { (side, i, row) ->
+                restylePickRow(row, swipeOpts.first { it.first == swipeSlot(side, i) }.second)
+            }
+            toastInfo("\$ aksi geser: setel ulang ke default")
+        }.apply { (layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(8), 0, 0) })
+        box.addView(swipeBox)
+
+        // ----- SUARA --PEMBERITAHUAN -----
+        box.addView(secHead("suara --pemberitahuan", "webaudio"))
+        val soundBox = setBox()
+        soundBox.addView(nsLabel("Pilih nada dering").apply { setPadding(0, 0, 0, dp(5)) })
+        var soundSel = prefs.getString("sound_sel", "pop") ?: "pop"
+        val sounds = mutableListOf(
+            Triple("none", "Tidak ada", "0s"),
+            Triple("bawaan", "Bawaan", "1s"),
+            Triple("pop", "Terminal Pop", "2s"),
+            Triple("acclivity", "Acclivity", "1s"),
+            Triple("alarm", "Alarm", "4s"),
+            Triple("beep", "Beep", "7s"),
+            Triple("bell", "Bicycle Bell", "1s")
+        )
+        prefs.getString("sound_custom_name", null)?.let { sounds += Triple("custom", it, "impor") }
+        val soundRows = mutableListOf<Pair<String, LinearLayout>>()
+        fun restyleSoundRows() {
+            soundRows.forEach { (id, row) ->
+                val on = id == soundSel
+                val radio = row.getChildAt(0) as TextView
+                val name = row.getChildAt(1) as TextView
+                radio.text = if (on) "(•)" else "( )"
+                TerminalTheme.styleText(radio, if (on) palette.accent else palette.fgMuted, 12.5f, true)
+                TerminalTheme.styleText(name, if (on) palette.accent else palette.fg, 12.5f, false)
+                TerminalTheme.applySharpBorder(
+                    row, if (on) palette.accentSoft else palette.surface,
+                    if (on) palette.accent else palette.border, dp(1)
+                )
+            }
+        }
+        sounds.forEach { (id, name, dur) ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), dp(8), dp(10), dp(8))
+                minimumHeight = dp(32)
+                setPadding(dp(9), dp(7), dp(9), dp(7))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 0, dp(6)) }
+                ).apply { setMargins(0, 0, 0, dp(5)) }
+                setOnClickListener {
+                    soundSel = id
+                    prefs.edit().putString("sound_sel", id).apply()
+                    restyleSoundRows()
+                    previewSound(id)
+                }
             }
-            TerminalTheme.applySharpBorder(row, palette.surface, palette.border)
             row.addView(TextView(this).apply {
-                text = "[${c.code}] ${c.name}  ($count)"
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                TerminalTheme.styleText(this, palette.fg, 12f, true)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, dp(9), 0) }
             })
-            row.addView(smallBtn("edit") { editCategoryDialog(c.code, c.name) }.also { styleSmallBtn(it) })
-            if (c.code != "DEF") row.addView(smallBtn("rm") {
-                AlertDialog.Builder(this)
-                    .setTitle("Hapus kategori ${c.code}?")
-                    .setMessage("Task di kategori ini pindah ke DEF.")
-                    .setPositiveButton("Hapus") { _, _ -> repo.deleteCategory(c.code); renderAll() }
-                    .setNegativeButton("Batal", null).show()
-            }.also { styleSmallBtn(it) })
-            box.addView(row)
+            row.addView(TextView(this).apply {
+                text = name
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, dp(9), 0) }
+            })
+            row.addView(TextView(this).apply {
+                text = "[> play]"
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                TerminalTheme.styleText(this, palette.amber, 10.6f, true)
+            })
+            row.addView(TextView(this).apply {
+                text = dur
+                TerminalTheme.styleText(this, palette.fgMuted, 11.2f, true)
+            })
+            soundRows += id to row
+            soundBox.addView(row)
         }
-        box.addView(settingRow("+ kategori baru", "") { editCategoryDialog(null, "") })
-
-        box.addView(label("\$ notifikasi --atur"))
-        box.addView(label("preview: CiroTask · Sekarang\nBelanja di supermarket\n[Selesai] [Tunda]", 11f, palette.fg, false))
-        box.addView(settingRow("pengingat menempel", "ON") { toastInfo("sticky notif: tahap berikutnya") })
-        box.addView(settingRow("tombol 1 / tombol 2", "Selesai / Tunda") { toastInfo("tombol notif: tahap berikutnya") })
-
-        box.addView(label("\$ aksi-geser --atur"))
-        box.addView(label(
-            "kanan penuh = selesai · kiri penuh = hapus\nseparuh = pilihan (Selesai/Tanggal · Pin/Hapus, tahan Pin = tidak dilakukan)",
-            11f, palette.fg, false
+        restyleSoundRows()
+        soundBox.addView(dashedBtn("+ impor nada / musik") {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "audio/*"
+            }
+            runCatching { startActivityForResult(intent, REQ_IMPORT_SOUND) }
+                .onFailure { toastInfo("pemilih file tidak bisa dibuka di HP ini") }
+        })
+        soundBox.addView(nsHint("file impor diputar lokal dari perangkat ini aja — tidak diupload ke mana-mana."))
+        soundBox.addView(nsHint(
+            "nada panjang = susah kelewat. nada bawaan disintesis langsung di HP — tanpa file. " +
+                "tap baris = pilih + dengar preview. nada terpilih dipakai pas alarm bunyi " +
+                "(tes alarm), berulang s/d SELESAI / snooze / dimatikan."
         ))
+        box.addView(soundBox)
 
-        box.addView(label("\$ suara --nada"))
-        box.addView(settingRow("nada dering", "Terminal Pop") { toastInfo("pilih nada + impor musik: tahap berikutnya") })
-        box.addView(settingRow("+ impor nada / musik", "") { toastInfo("impor nada: tahap berikutnya") })
-        return box
+        // ----- WIDGET --STDOUT -----
+        box.addView(secHead("widget --stdout", null))
+        val upcoming = tasks.filter { !it.isDone }.sortedBy { it.dateMillis }
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun widgetBox(dark: Boolean): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            TerminalTheme.applySharpBorder(
+                this,
+                if (dark) android.graphics.Color.parseColor("#060A06") else palette.surface,
+                if (dark) android.graphics.Color.parseColor("#2D5A2D") else palette.border, dp(1)
+            )
+        }
+        fun widgetHead(boxW: LinearLayout, title: String, count: String) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(TextView(this).apply {
+                text = title.uppercase()
+                letterSpacing = 0.04f
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                TerminalTheme.styleText(this, palette.accent, 10.9f, true)
+            })
+            row.addView(TextView(this).apply {
+                text = count
+                TerminalTheme.styleText(this, palette.amber, 10.9f, true)
+            })
+            boxW.addView(row.apply { setPadding(0, 0, 0, dp(6)) })
+        }
+        fun gridRow(left: LinearLayout, right: LinearLayout): LinearLayout {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 0, dp(5)) }
+            }
+            left.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            right.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                .apply { setMargins(dp(5), 0, 0, 0) }
+            row.addView(left); row.addView(right)
+            return row
+        }
+        // Widget 1: daftar task berikutnya
+        val w1 = widgetBox(false)
+        widgetHead(w1, "~/tasks --all", upcoming.size.toString())
+        upcoming.take(4).forEach { t ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(3), 0, dp(3))
+            }
+            row.addView(TextView(this).apply {
+                text = t.categoryCode
+                gravity = Gravity.CENTER
+                minimumWidth = dp(28)
+                minHeight = dp(18)
+                setPadding(dp(4), dp(1), dp(4), dp(1))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, dp(6), 0) }
+                TerminalTheme.styleText(this, palette.accent, 9f, true)
+                TerminalTheme.applySharpBorder(this, palette.surfaceAlt, palette.border, dp(1))
+            })
+            row.addView(TextView(this).apply {
+                text = t.title
+                maxLines = 2
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                TerminalTheme.styleText(this, palette.fg, 10.6f, false)
+            })
+            row.addView(TextView(this).apply {
+                text = SimpleDateFormat("d MMM", Locale("id", "ID")).format(Date(t.dateMillis))
+                TerminalTheme.styleText(this, palette.fgMuted, 10.6f, false)
+            })
+            w1.addView(row)
+        }
+        if (upcoming.isEmpty()) w1.addView(TextView(this).apply {
+            text = "0 task. idle."
+            TerminalTheme.styleText(this, palette.fgMuted, 10.6f, false)
+        })
+        // Widget 2 (dark): donut per kategori
+        val w2 = widgetBox(true)
+        widgetHead(w2, "~/tasks --all", tasks.size.toString())
+        val catCounts = cats.mapIndexed { i, c ->
+            Triple(c, tasks.count { it.categoryCode == c.code }, catColorOf(c.code, i))
+        }.filter { it.second > 0 }.sortedByDescending { it.second }
+        val donutRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        donutRow.addView(DonutView(catCounts.map { it.third to it.second.toFloat() }, strokeDp = 10).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(64))
+                .apply { setMargins(0, 0, dp(10), 0) }
+        })
+        val legend = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        catCounts.take(4).forEach { (c, count, _) ->
+            val pct = if (tasks.isEmpty()) 0.0 else count * 100.0 / tasks.size
+            legend.addView(TextView(this).apply {
+                text = "${c.code} ${c.name.lowercase()} — " +
+                    String.format(Locale("id", "ID"), "%.1f%%", pct)
+                setLineSpacing(0f, 1.9f)
+                TerminalTheme.styleText(
+                    this, android.graphics.Color.parseColor("#C9F7C9"), 11.2f, true
+                )
+            })
+        }
+        donutRow.addView(legend)
+        w2.addView(donutRow)
+        grid.addView(gridRow(w1, w2))
+        // Widget 3 & 4: mini kalender bulan ini (terang & dark)
+        fun miniCalWidget(dark: Boolean): LinearLayout {
+            val w = widgetBox(dark)
+            val cal = Calendar.getInstance()
+            val monthName = SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(cal.time)
+            widgetHead(w, monthName, cal.get(Calendar.DAY_OF_MONTH).toString())
+            val first = Calendar.getInstance().apply {
+                set(Calendar.DAY_OF_MONTH, 1)
+            }
+            // Mockup mulai Senin (M S S R K J S)
+            val lead = (first.get(Calendar.DAY_OF_WEEK) + 5) % 7
+            val daysInMonth = first.getActualMaximum(Calendar.DAY_OF_MONTH)
+            val today = cal.get(Calendar.DAY_OF_MONTH)
+            val cells = mutableListOf<String>()
+            cells += listOf("M", "S", "S", "R", "K", "J", "S")
+            repeat(lead) { cells += "·" }
+            for (d in 1..daysInMonth) cells += d.toString()
+            while (cells.size % 7 != 0) cells += ""
+            cells.chunked(7).forEach { week ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                week.forEachIndexed { i, cell ->
+                    val isToday = cell == today.toString()
+                    row.addView(TextView(this).apply {
+                        text = cell
+                        gravity = Gravity.CENTER
+                        setPadding(0, dp(2), 0, dp(2))
+                        layoutParams = LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+                        ).apply { if (i > 0) setMargins(dp(2), 0, 0, dp(2)) else setMargins(0, 0, 0, dp(2)) }
+                        val fgColor = when {
+                            isToday -> palette.onAccent
+                            dark -> android.graphics.Color.parseColor("#C9F7C9")
+                            else -> palette.fg
+                        }
+                        TerminalTheme.styleText(this, fgColor, 9f, isToday)
+                        TerminalTheme.applySharpBorder(
+                            this,
+                            when {
+                                isToday -> palette.accent
+                                dark -> android.graphics.Color.parseColor("#111A11")
+                                else -> palette.surfaceAlt
+                            },
+                            if (isToday) palette.accent else palette.border, dp(1)
+                        )
+                    })
+                }
+                w.addView(row)
+            }
+            return w
+        }
+        grid.addView(gridRow(miniCalWidget(false), miniCalWidget(true)))
+        box.addView(grid)
+        box.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64))
+        })
+
+        frame.addView(scrollPage(box))
+        frame.addView(addFabButton())
+        return frame
+    }
+
+    private var previewPlayer: MediaPlayer? = null
+
+    /** Preview nada: sintesis ToneGenerator (tanpa file), bawaan/impor via MediaPlayer. */
+    private fun previewSound(id: String) {
+        runCatching { previewPlayer?.stop(); previewPlayer?.release() }
+        previewPlayer = null
+        fun playUri(uri: Uri?) {
+            if (uri == null) { toastInfo("nada tidak ditemukan"); return }
+            runCatching {
+                previewPlayer = MediaPlayer().apply {
+                    setDataSource(this@MainActivity, uri)
+                    setOnCompletionListener { it.release(); if (previewPlayer === it) previewPlayer = null }
+                    prepare(); start()
+                }
+            }.onFailure { toastInfo("nada tidak bisa diputar") }
+        }
+        when (id) {
+            "none" -> toastInfo("nada: tidak ada")
+            "bawaan" -> playUri(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            )
+            "custom" -> playUri(
+                settingsPrefs().getString("sound_custom_uri", null)?.let { Uri.parse(it) }
+            )
+            else -> {
+                val (tone, durMs) = when (id) {
+                    "pop" -> ToneGenerator.TONE_PROP_BEEP to 400
+                    "acclivity" -> ToneGenerator.TONE_PROP_ACK to 500
+                    "alarm" -> ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD to 1200
+                    "beep" -> ToneGenerator.TONE_PROP_BEEP2 to 900
+                    else -> ToneGenerator.TONE_PROP_PROMPT to 600
+                }
+                runCatching {
+                    val gen = ToneGenerator(AudioManager.STREAM_ALARM, 80)
+                    gen.startTone(tone, durMs)
+                    android.os.Handler(mainLooper).postDelayed({ gen.release() }, durMs + 200L)
+                }.onFailure { toastInfo("nada tidak bisa diputar") }
+            }
+        }
     }
 
 
@@ -1640,6 +2516,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val REQ_NOTIF = 7001
+        private const val REQ_IMPORT_SOUND = 7002
         fun startOfDay(ms: Long): Long = Calendar.getInstance().apply {
             timeInMillis = ms
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
