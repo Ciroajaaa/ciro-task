@@ -446,31 +446,36 @@ class MainActivity : AppCompatActivity() {
         row.addView(categoryTile("CFG", "⚙", "KELOLA", false) { page = "Profil"; renderAll() })
     }
 
-    // Tile kategori 3 TextView terpisah supaya baris nama bisa letterSpacing
-    // lebih lebar (0.18) seperti mockup, tanpa ikut melebarkan kode/angka.
+    // Tile kategori 3 TextView terpisah: hierarki mockup — kode bold aksen,
+    // angka regular pucat, label kecil redup letterSpacing lebar.
     private fun categoryTile(
         code: String, count: String, name: String, active: Boolean, onClick: () -> Unit
     ): LinearLayout {
-        fun line(text: String, color: Int, sizeSp: Float, spacing: Float) = TextView(this).apply {
+        fun line(
+            text: String, color: Int, sizeSp: Float, spacing: Float,
+            bold: Boolean, alpha: Float = 1f
+        ) = TextView(this).apply {
             this.text = text
             letterSpacing = spacing
-            textScaleX = 1.1f
-            TerminalTheme.styleText(this, color, sizeSp, true)
+            this.alpha = alpha
+            setPadding(0, dp(1), 0, dp(1))
+            TerminalTheme.styleText(this, color, sizeSp, bold)
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            minimumWidth = dp(76)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            minimumWidth = dp(96)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, dp(6), 0) }
-            addView(line(code, palette.accent, 13.8f, 0.02f))
-            addView(line(count, palette.fg, 12.6f, 0.02f))
-            addView(line(name, palette.fgMuted, 8.64f, 0.18f))
+            ).apply { setMargins(0, 0, dp(10), 0) }
+            addView(line(code, palette.accent, 14f, 0.02f, bold = true))
+            addView(line(count, palette.fg, 14f, 0.02f, bold = false))
+            addView(line(name, palette.fgMuted, 10.5f, 0.12f, bold = false, alpha = 0.8f))
             setOnClickListener { onClick() }
+            // Border aktif tipis 2dp, radius kecil dari sharpBox; tanpa glow tebal.
             TerminalTheme.applySharpBorder(
                 this, if (active) palette.accentSoft else palette.surface,
-                if (active) palette.accent else palette.border, if (active) dp(3) else 2
+                if (active) palette.accent else palette.border, if (active) dp(2) else 1
             )
         }
     }
