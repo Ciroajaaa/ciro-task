@@ -15,6 +15,7 @@ import com.ciro.alarm.data.RepeatBasis
 import com.ciro.alarm.data.RepeatUnit
 import com.ciro.alarm.data.SubTask
 import com.ciro.alarm.data.TaskItem
+import com.ciro.alarm.AlarmScheduler
 import com.ciro.alarm.data.TaskRepository
 import java.util.Calendar
 import java.util.Locale
@@ -711,6 +712,7 @@ class TaskFormActivity : AppCompatActivity() {
                     subtasks = subtasks.toList()
                 )
                 repo.upsertTask(task)
+                AlarmScheduler.schedule(this@TaskFormActivity, task)
                 finish()
             }
         }
@@ -733,7 +735,7 @@ class TaskFormActivity : AppCompatActivity() {
                         .setTitle("Hapus task?")
                         .setMessage(editingTask!!.title)
                         .setPositiveButton("ya, hapus") { _, _ ->
-                            repo.deleteTask(editingTask!!.id); finish()
+                            AlarmScheduler.cancel(this@TaskFormActivity, editingTask!!); repo.deleteTask(editingTask!!.id); finish()
                         }
                         .setNegativeButton("batal", null).show()
                 }

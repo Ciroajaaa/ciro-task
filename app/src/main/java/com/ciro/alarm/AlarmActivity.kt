@@ -39,7 +39,9 @@ class AlarmActivity : AppCompatActivity() {
         val repo = TaskRepository(this)
         val palette = TerminalTheme.palette(repo.getThemeMode())
         TerminalTheme.applySystemBars(window, palette)
-        val task = repo.getTasks().firstOrNull { !it.isDone && (it.reminderEnabled || it.constantReminder) }
+        val extraId = intent.getStringExtra(AlarmScheduler.EXTRA_TASK_ID)
+        val task = repo.getTasks().firstOrNull { it.id == extraId }
+            ?: repo.getTasks().firstOrNull { !it.isDone && (it.reminderEnabled || it.constantReminder) }
             ?: repo.getTasks().firstOrNull { !it.isDone }
         fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -92,12 +94,15 @@ class AlarmActivity : AppCompatActivity() {
         }
 
         val snoozeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("+5m", "+10m", "+30m", "+1 jam").forEach { lbl ->
+        listOf("+5m" to 5, "+10m" to 10, "+30m" to 30, "+1 jam" to 60).forEach { (lbl, mins) ->
             val b = Button(this).apply {
                 text = lbl
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     .apply { setMargins(dp(3), 0, dp(3), 0) }
-                setOnClickListener { stopAlarm(); finish() }
+                setOnClickListener {
+                    if (task != null) AlarmScheduler.snooze(this@AlarmActivity, task, mins)
+                    stopAlarm(); finish()
+                }
             }
             TerminalTheme.styleText(b, palette.fg, 12f, true)
             TerminalTheme.applySharpBorder(b, palette.surface, palette.border)
@@ -111,9 +116,11 @@ class AlarmActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, dp(14), 0, dp(8)) }
             setOnClickListener {
-                if (task != null) repo.upsertTask(
-                    task.copy(isDone = true, completedAtMillis = System.currentTimeMillis())
-                )
+                if (task != null) {
+                    val doneTask = task.copy(isDone = true, completedAtMillis = System.currentTimeMillis())
+                    repo.upsertTask(doneTask)
+                    AlarmScheduler.cancel(this@AlarmActivity, doneTask)
+                }
                 stopAlarm(); finish()
             }
         }

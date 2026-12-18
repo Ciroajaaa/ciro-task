@@ -25,8 +25,11 @@ class AlarmService : Service() {
         }
 
         createChannel()
+        val taskTitle = intent?.getStringExtra(AlarmScheduler.EXTRA_TASK_TITLE)
         val fullScreenIntent = Intent(this, AlarmActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(AlarmScheduler.EXTRA_TASK_ID, intent?.getStringExtra(AlarmScheduler.EXTRA_TASK_ID))
+            putExtra(AlarmScheduler.EXTRA_TASK_TITLE, taskTitle)
         }
         val fullScreenPi = PendingIntent.getActivity(
             this, 2001, fullScreenIntent,
@@ -35,7 +38,7 @@ class AlarmService : Service() {
 
         val notification = NotificationCompat.Builder(this, "ciro_alarm_channel")
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("CiroAlarm Aktif")
+            .setContentTitle(taskTitle ?: "CiroAlarm Aktif")
             .setContentText("Ketuk untuk mematikan alarm")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)

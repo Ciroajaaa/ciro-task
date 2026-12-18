@@ -280,10 +280,12 @@ class MainActivity : AppCompatActivity() {
             rows = emptyList(), palette = palette,
             categoryName = { code -> repo.getCategories().find { it.code == code }?.name ?: code },
             onToggleDone = { t ->
-                repo.upsertTask(t.copy(
+                val updated = t.copy(
                     isDone = !t.isDone,
                     completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
-                )); refreshTaskRows(); renderChips()
+                )
+                repo.upsertTask(updated); AlarmScheduler.schedule(this, updated)
+                refreshTaskRows(); renderChips()
             },
             onToggleSubtask = { t, subId ->
                 repo.upsertTask(t.copy(subtasks = t.subtasks.map {
@@ -294,17 +296,18 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this, TaskFormActivity::class.java).putExtra("task_id", t.id))
             },
             onSwipeComplete = { t ->
-                repo.upsertTask(t.copy(isDone = true, completedAtMillis = System.currentTimeMillis()))
+                val doneTask = t.copy(isDone = true, completedAtMillis = System.currentTimeMillis())
+                repo.upsertTask(doneTask); AlarmScheduler.cancel(this, doneTask)
                 refreshTaskRows(); renderChips()
                 Snackbar.make(root, "[x] ${t.title}", Snackbar.LENGTH_SHORT).show()
             },
             onSwipeDelete = { t ->
-                repo.deleteTask(t.id); refreshTaskRows(); renderChips()
+                AlarmScheduler.cancel(this, t); repo.deleteTask(t.id); refreshTaskRows(); renderChips()
                 Snackbar.make(root, "[rm] ${t.title}", Snackbar.LENGTH_LONG)
-                    .setAction("UNDO") { repo.upsertTask(t); refreshTaskRows(); renderChips() }.show()
+                    .setAction("UNDO") { repo.upsertTask(t); AlarmScheduler.schedule(this, t); refreshTaskRows(); renderChips() }.show()
             },
             onPin = { t -> repo.upsertTask(t.copy(pinned = !t.pinned)); refreshTaskRows() },
-            onWontDo = { t -> repo.upsertTask(t.copy(wontDo = true)); refreshTaskRows() }
+            onWontDo = { t -> val w = t.copy(wontDo = true); repo.upsertTask(w); AlarmScheduler.cancel(this, w); refreshTaskRows() }
         )
         val recycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
