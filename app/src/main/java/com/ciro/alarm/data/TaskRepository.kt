@@ -150,6 +150,121 @@ class TaskRepository(context: Context) {
         BackupManager.triggerAutoBackup(appContext, exportBackupJson(), title, action)
     }
 
+
+    /** Hasil parse file backup, belum diterapkan (menunggu konfirmasi user). */
+    data class ParsedBackup(
+        val tasks: List<TaskItem>,
+        val categories: List<Category>?, // null = file tidak membawa kategori
+        val settings: JSONObject?,       // null = file tidak membawa pengaturan
+        val exportedAtMillis: Long
+    ) {
+        val doneCount: Int get() = tasks.count { it.isDone }
+        val notDoneCount: Int get() = tasks.size - doneCount
+    }
+
+    /**
+     * Parse file backup format [exportBackupJson]
+     * ({app, version, exportedAtMillis, tasks[], categories[], settings{}}).
+     * Array task polos juga diterima (restore task saja).
+     * Melempar IllegalArgumentException dengan pesan siap tampil kalau
+     * file bukan backup CiroTask yang valid — tidak ada data yang diubah.
+     */
+    fun parseBackupJson(raw: String): ParsedBackup {
+        val text = raw.trim().trim('\uFEFF')
+        if (text.isEmpty()) throw IllegalArgumentException("file kosong")
+        try {
+            if (text.startsWith("[")) {
+                return ParsedBackup(parseTasks(JSONArray(text)), null, null, 0L)
+            }
+            val root = JSONObject(text)
+            val app = root.optString("app", "")
+            if (app.isNotEmpty() && !app.equals("CiroTask", ignoreCase = true))
+                throw IllegalArgumentException("ini backup $app, bukan CiroTask")
+            val tasksArr = root.optJSONArray("tasks")
+                ?: throw IllegalArgumentException("tidak ada daftar task di file ini")
+            val categories = root.optJSONArray("categories")?.let { arr ->
+                (0 until arr.length()).mapNotNull {
+                    val o = arr.optJSONObject(it) ?: return@mapNotNull null
+                    val code = o.optString("code").trim()
+                    if (code.isEmpty()) null
+                    else Category(code, o.optString("name", code).ifBlank { code })
+                }.distinctBy { it.code }
+            }?.takeIf { it.isNotEmpty() }
+            return ParsedBackup(
+                tasks = parseTasks(tasksArr),
+                categories = categories,
+                settings = root.optJSONObject("settings"),
+                exportedAtMillis = root.optLong("exportedAtMillis", 0L)
+            )
+        } catch (e: IllegalArgumentException) {
+            throw e
+        } catch (e: Exception) {
+            throw IllegalArgumentException("format file tidak dikenal (${e.message ?: "bukan JSON backup"})")
+        }
+    }
+
+    private fun parseTasks(arr: JSONArray): List<TaskItem> =
+        (0 until arr.length()).map {
+            val o = arr.optJSONObject(it)
+                ?: throw IllegalArgumentException("task ke-${it + 1} rusak")
+            try {
+                TaskItem.fromJson(o)
+            } catch (e: Exception) {
+                throw IllegalArgumentException("task ke-${it + 1} rusak (${e.message ?: "field hilang"})")
+            }
+        }.distinctBy { it.id }
+
+    /**
+     * Terapkan restore: task, kategori, dan pengaturan sekarang DITIMPA
+     * isi file backup. Status/log backup lokal dipertahankan (file backup
+     * memang tidak membawanya). Alarm dijadwal ulang oleh pemanggil.
+     */
+    fun applyRestore(backup: ParsedBackup) {
+        // Kategori: pakai dari file; pastikan DEF selalu ada dan semua
+        // categoryCode task punya kategorinya (kalau tidak, tambahkan).
+        val cats = (backup.categories ?: getCategories()).toMutableList()
+        if (cats.none { it.code == "DEF" }) cats.add(0, Category("DEF", "Default"))
+        backup.tasks.map { it.categoryCode }.distinct()
+            .filter { code -> cats.none { it.code == code } }
+            .forEach { cats.add(Category(it, it)) }
+        saveCategories(cats)
+        saveTasks(backup.tasks)
+        // Cegah seed contoh muncul lagi kalau hasil restore <= 3 task.
+        prefs.edit().putInt("seed_version", 2).apply()
+
+        val settings = backup.settings ?: return
+        val settingsPrefs =
+            appContext.getSharedPreferences("ciro_task_settings", Context.MODE_PRIVATE)
+        val keepLast = settingsPrefs.getString(BackupManager.PREF_LAST, null)
+        val keepLog = settingsPrefs.getString(BackupManager.PREF_LOG, null)
+        val keepRestore = settingsPrefs.getString(BackupManager.PREF_RESTORE_LAST, null)
+        val editor = settingsPrefs.edit().clear()
+        val dbEditor = prefs.edit()
+        settings.keys().forEach { key ->
+            if (key == BackupManager.PREF_LAST || key == BackupManager.PREF_LOG ||
+                key == BackupManager.PREF_RESTORE_LAST) return@forEach
+            // Tema + aksi geser lama tinggal di ciro_task_db, sisanya settings.
+            val target = if (key in setOf("theme_mode", "swipe_right", "swipe_left"))
+                dbEditor else editor
+            when (val v = settings.get(key)) {
+                is Boolean -> target.putBoolean(key, v)
+                is Int -> target.putInt(key, v)
+                is Long -> target.putLong(key, v)
+                is Double -> target.putFloat(key, v.toFloat())
+                is String -> target.putString(key, v)
+                is JSONArray -> target.putStringSet(
+                    key, (0 until v.length()).map { v.optString(it) }.toSet()
+                )
+                // JSONObject / null: bukan tipe SharedPreferences, lewati.
+            }
+        }
+        if (keepLast != null) editor.putString(BackupManager.PREF_LAST, keepLast)
+        if (keepLog != null) editor.putString(BackupManager.PREF_LOG, keepLog)
+        if (keepRestore != null) editor.putString(BackupManager.PREF_RESTORE_LAST, keepRestore)
+        editor.apply()
+        dbEditor.apply()
+    }
+
     /**
      * JSON cadangan lengkap: semua task, kategori, dan pengaturan
      * (ciro_task_settings + tema/aksi geser dari ciro_task_db).
@@ -159,7 +274,8 @@ class TaskRepository(context: Context) {
         val settings = JSONObject()
         fun putAll(map: Map<String, *>) {
             map.forEach { (key, value) ->
-                if (key == BackupManager.PREF_LAST || key == BackupManager.PREF_LOG) return@forEach
+                if (key == BackupManager.PREF_LAST || key == BackupManager.PREF_LOG ||
+                    key == BackupManager.PREF_RESTORE_LAST) return@forEach
                 when (value) {
                     is Boolean, is Int, is Long, is Float, is String -> settings.put(key, value)
                     is Set<*> -> settings.put(key, JSONArray(value.map { it.toString() }))

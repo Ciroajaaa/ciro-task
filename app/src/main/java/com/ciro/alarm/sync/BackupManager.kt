@@ -29,6 +29,7 @@ object BackupManager {
     const val PREF_AUTO = "backup_auto"
     const val PREF_LAST = "backup_last"
     const val PREF_LOG = "backup_log"
+    const val PREF_RESTORE_LAST = "restore_last"
 
     private const val DEBOUNCE_MS = 2_500L
     private const val MAX_LOG = 5
@@ -83,6 +84,30 @@ object BackupManager {
         val appContext = context.applicationContext
         toast(appContext, "☁️ Mengunggah cadangan ke Telegram...")
         upload(appContext, jsonBackup, "Data Task", "manual", isManual = true)
+    }
+
+
+    /**
+     * Batalkan upload auto-backup yang masih menunggu debounce.
+     * Dipakai sebelum restore supaya data lama tidak terkirim sesudahnya.
+     */
+    @Synchronized
+    fun cancelPendingBackup() = cancelPending()
+
+    /** Catat restore dari file ke log Profil > Backup sebagai [RESTORE]. */
+    fun recordRestore(context: Context, fileName: String, total: Int, done: Int) {
+        val now = System.currentTimeMillis()
+        val jam = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now))
+        val tanggal = SimpleDateFormat("d MMM yyyy HH:mm", Locale("id", "ID")).format(Date(now))
+        val entry = "$jam [RESTORE] $fileName · $total task ($done selesai) · FILE \u2713"
+        val prefs = prefs(context)
+        val oldLog = prefs.getString(PREF_LOG, "") ?: ""
+        val log = (listOf(entry) + oldLog.lines().filter { it.isNotBlank() })
+            .take(MAX_LOG).joinToString("\n")
+        prefs.edit()
+            .putString(PREF_RESTORE_LAST, "$tanggal · $total task dari $fileName")
+            .putString(PREF_LOG, log)
+            .apply()
     }
 
     @Synchronized

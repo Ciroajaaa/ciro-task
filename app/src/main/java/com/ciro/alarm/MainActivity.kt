@@ -112,19 +112,19 @@ class MainActivity : AppCompatActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_IMPORT_SOUND || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
+        if (requestCode == REQ_RESTORE_BACKUP) {
+            handleRestoreFile(uri)
+            return
+        }
+        if (requestCode != REQ_IMPORT_SOUND) return
         runCatching {
             contentResolver.takePersistableUriPermission(
                 uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
         }
-        val name = runCatching {
-            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
-            }
-        }.getOrNull() ?: "Nada impor"
+        val name = displayName(uri) ?: "Nada impor"
         settingsPrefs().edit()
             .putString("sound_custom_uri", uri.toString())
             .putString("sound_custom_name", name)
@@ -132,6 +132,63 @@ class MainActivity : AppCompatActivity() {
             .apply()
         toastInfo("nada impor: $name")
         if (::root.isInitialized) renderAll()
+    }
+
+
+    private fun displayName(uri: Uri): String? = runCatching {
+        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
+        }
+    }.getOrNull()
+
+    /**
+     * Restore dari file backup (.cirotask / .json, mis. unduhan Telegram):
+     * baca + parse dulu, tampilkan konfirmasi isi file, baru timpa data.
+     * File tidak valid ditolak tanpa mengubah apa pun.
+     */
+    private fun handleRestoreFile(uri: Uri) {
+        val fileName = displayName(uri) ?: "file backup"
+        val raw = runCatching {
+            contentResolver.openInputStream(uri)?.use { input ->
+                val bytes = input.readBytes()
+                require(bytes.size <= 10 * 1024 * 1024) { "file terlalu besar" }
+                String(bytes, Charsets.UTF_8)
+            } ?: throw IllegalStateException("file tidak bisa dibaca")
+        }.getOrElse {
+            toastInfo("gagal baca file: ${it.message ?: "tidak dikenal"}")
+            return
+        }
+        val backup = runCatching { repo.parseBackupJson(raw) }.getOrElse {
+            toastInfo("bukan backup CiroTask valid: ${it.message ?: "format tidak dikenal"}")
+            return
+        }
+        val exported = if (backup.exportedAtMillis > 0)
+            "\ndibuat: " + SimpleDateFormat("d MMM yyyy HH:mm", Locale("id", "ID"))
+                .format(Date(backup.exportedAtMillis))
+        else ""
+        val cats = backup.categories?.let { "\nkategori: ${it.size}" } ?: ""
+        AlertDialog.Builder(this)
+            .setTitle("Restore backup?")
+            .setMessage(
+                "file: $fileName$exported\n" +
+                    "task: ${backup.tasks.size} " +
+                    "(${backup.doneCount} selesai, ${backup.notDoneCount} belum)$cats\n\n" +
+                    "Task, kategori, dan pengaturan sekarang akan DITIMPA isi file ini."
+            )
+            .setPositiveButton("Restore") { _, _ ->
+                // Cegah upload data lama yang masih menunggu debounce.
+                BackupManager.cancelPendingBackup()
+                repo.applyRestore(backup)
+                BackupManager.recordRestore(
+                    this, fileName, backup.tasks.size, backup.doneCount
+                )
+                AlarmScheduler.rescheduleNearest(this)
+                toastInfo("restore beres: ${backup.tasks.size} task dimuat")
+                if (::root.isInitialized) renderAll()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -2290,6 +2347,30 @@ class MainActivity : AppCompatActivity() {
             // Upload async: segarkan status/log setelah hasil tercatat.
             backupLastTv.postDelayed({ refreshBackupStatus() }, 3_500)
         }.apply { (layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(8), 0, 0) })
+        backupBox.addView(nsLabel("Restore Backup"))
+        backupBox.addView(nsHint(
+            "pilih file .cirotask / .json dari chat Telegram. task (termasuk " +
+                "selesai/belum + centang subtask), kategori, dan pengaturan " +
+                "sekarang ditimpa isi file — ada konfirmasi dulu sebelum jalan."
+        ).apply { setPadding(0, 0, 0, dp(4)) })
+        backupBox.addView(dashedBtn("\$ restore dari file backup") {
+            // .cirotask tidak punya MIME khusus, jadi tampilkan semua file;
+            // isi file divalidasi pas dipilih (bukan backup = ditolak).
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }
+            runCatching { startActivityForResult(intent, REQ_RESTORE_BACKUP) }
+                .onFailure { toastInfo("pemilih file tidak bisa dibuka di HP ini") }
+        })
+        val restoreLast = prefs.getString(BackupManager.PREF_RESTORE_LAST, null)
+        if (restoreLast != null) {
+            backupBox.addView(TextView(this).apply {
+                text = "restore terakhir: $restoreLast"
+                setPadding(0, dp(2), 0, 0)
+                TerminalTheme.styleText(this, palette.fgMuted, 10.9f, false)
+            })
+        }
         backupBody.addView(backupBox)
 
         // ----- WIDGET --STDOUT -----
@@ -2694,6 +2775,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val REQ_NOTIF = 7001
         private const val REQ_IMPORT_SOUND = 7002
+        private const val REQ_RESTORE_BACKUP = 7003
         fun startOfDay(ms: Long): Long = Calendar.getInstance().apply {
             timeInMillis = ms
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
