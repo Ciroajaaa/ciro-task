@@ -429,58 +429,46 @@ class MainActivity : AppCompatActivity() {
         val row = chipRow ?: return
         row.removeAllViews()
         val tasks = repo.getTasks().filter { !it.isDone }
-        val entries = listOf(Triple("ALL", tasks.size, "SEMUA")) +
+        val entries = listOf(Triple("ALL", tasks.size.toString(), "SEMUA")) +
             repo.getCategories().map { c ->
-                Triple(c.code, tasks.count { it.categoryCode == c.code }, c.name.uppercase())
+                Triple(c.code, tasks.count { it.categoryCode == c.code }.toString(), c.name.uppercase())
             }
         entries.forEach { (code, count, name) ->
             val active = code == currentCat
-            val tv = TextView(this).apply {
-                // 3 baris seperti mockup: kode aksen terang, angka fg, nama redup
-                text = android.text.SpannableString("$code\n$count\n$name").apply {
-                    val countStart = code.length + 1
-                    val nameStart = countStart + count.toString().length + 1
-                    setSpan(android.text.style.ForegroundColorSpan(palette.accent), 0, code.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(android.text.style.RelativeSizeSpan(1.15f), 0, code.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(android.text.style.ForegroundColorSpan(palette.fg), countStart, nameStart - 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(android.text.style.RelativeSizeSpan(1.05f), countStart, nameStart - 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(android.text.style.ForegroundColorSpan(palette.fgMuted), nameStart, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(android.text.style.RelativeSizeSpan(0.72f), nameStart, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(android.text.style.ScaleXSpan(1.15f), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-                setLineSpacing(0f, 0.95f)
-                letterSpacing = 0.02f
-                minWidth = dp(76)
-                setPadding(dp(8), dp(8), dp(8), dp(8))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, dp(6), 0) }
-                setOnClickListener { currentCat = code; renderChips(); refreshTaskRows() }
-            }
-            TerminalTheme.styleText(tv, palette.fg, 12f, true)
+            row.addView(categoryTile(code, count, name, active) {
+                currentCat = code; renderChips(); refreshTaskRows()
+            })
+        }
+        row.addView(categoryTile("CFG", "⚙", "KELOLA", false) { page = "Profil"; renderAll() })
+    }
+
+    // Tile kategori 3 TextView terpisah supaya baris nama bisa letterSpacing
+    // lebih lebar (0.18) seperti mockup, tanpa ikut melebarkan kode/angka.
+    private fun categoryTile(
+        code: String, count: String, name: String, active: Boolean, onClick: () -> Unit
+    ): LinearLayout {
+        fun line(text: String, color: Int, sizeSp: Float, spacing: Float) = TextView(this).apply {
+            this.text = text
+            letterSpacing = spacing
+            textScaleX = 1.1f
+            TerminalTheme.styleText(this, color, sizeSp, true)
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            minimumWidth = dp(76)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, dp(6), 0) }
+            addView(line(code, palette.accent, 13.8f, 0.02f))
+            addView(line(count, palette.fg, 12.6f, 0.02f))
+            addView(line(name, palette.fgMuted, 8.64f, 0.18f))
+            setOnClickListener { onClick() }
             TerminalTheme.applySharpBorder(
-                tv, if (active) palette.accentSoft else palette.surface,
+                this, if (active) palette.accentSoft else palette.surface,
                 if (active) palette.accent else palette.border, if (active) dp(3) else 2
             )
-            row.addView(tv)
         }
-        val cfg = TextView(this).apply {
-            text = android.text.SpannableString("CFG\n⚙\nKELOLA").apply {
-                setSpan(android.text.style.ForegroundColorSpan(palette.accent), 0, 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(android.text.style.RelativeSizeSpan(1.15f), 0, 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(android.text.style.ForegroundColorSpan(palette.fgMuted), 6, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(android.text.style.RelativeSizeSpan(0.72f), 6, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(android.text.style.ScaleXSpan(1.15f), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            setLineSpacing(0f, 0.95f)
-            letterSpacing = 0.02f
-            minWidth = dp(76)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setOnClickListener { page = "Profil"; renderAll() }
-        }
-        TerminalTheme.styleText(cfg, palette.fg, 12f, true)
-        TerminalTheme.applySharpBorder(cfg, palette.surface, palette.border)
-        row.addView(cfg)
     }
 
     private fun refreshTaskRows() {
