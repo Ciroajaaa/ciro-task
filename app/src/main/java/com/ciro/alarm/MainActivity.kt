@@ -302,16 +302,20 @@ class MainActivity : AppCompatActivity() {
         val pathRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
+            )
         }
         val pathTv = TextView(this).apply {
             text = TerminalTheme.amberDollar("\$ ~/tasks --all", palette)
             setPadding(dp(8), dp(6), dp(8), dp(6))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            gravity = Gravity.CENTER_VERTICAL
         }
         TerminalTheme.styleText(pathTv, palette.accent, 11.5f, true)
         TerminalTheme.applySharpBorder(pathTv, palette.surface, palette.border)
         val filterBtn = iconBtn(R.drawable.ic_filter, "Filter urutan") { showSortDialog() }
-        filterBtn.layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+        filterBtn.layoutParams = LinearLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT)
             .apply { setMargins(dp(6), 0, 0, 0) }
         styleIconBtn(filterBtn)
         pathRow.addView(pathTv); pathRow.addView(filterBtn)
@@ -644,14 +648,15 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
             ).apply { setMargins(0, dp(2), 0, dp(8)) }
         }
         val contentCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val search = EditText(this).apply {
             hint = TerminalTheme.amberDollar("\$ grep task...", palette)
             setPadding(dp(10), dp(8), dp(10), dp(8))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            gravity = Gravity.CENTER_VERTICAL
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
@@ -667,7 +672,7 @@ class MainActivity : AppCompatActivity() {
         val filterBtn = iconBtn(R.drawable.ic_filter, "Filter stats") {
             toastInfo("filter stats: ketik di grep untuk menyaring")
         }
-        filterBtn.layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+        filterBtn.layoutParams = LinearLayout.LayoutParams(dp(42), ViewGroup.LayoutParams.MATCH_PARENT)
             .apply { setMargins(dp(8), 0, 0, 0) }
         styleIconBtn(filterBtn)
         searchRow.addView(search); searchRow.addView(filterBtn)
