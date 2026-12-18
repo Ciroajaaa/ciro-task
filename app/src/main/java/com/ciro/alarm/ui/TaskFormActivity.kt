@@ -173,13 +173,6 @@ class TaskFormActivity : AppCompatActivity() {
             setColor(android.graphics.Color.TRANSPARENT)
             setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
         }
-    private fun badge(text: String): TextView = TextView(this).apply {
-        this.text = text
-        gravity = Gravity.CENTER
-        setPadding(dp(5), dp(1), dp(5), dp(1))
-        TerminalTheme.styleText(this, palette.amber, 9f, true)
-        TerminalTheme.applySharpBorder(this, palette.bg, palette.amber, dp(1))
-    }
     private fun styleSwitch(tv: TextView, on: Boolean) {
         tv.text = if (on) "ON" else "OFF"
         TerminalTheme.styleText(tv, if (on) palette.onAccent else palette.fgMuted, 9.5f, true)
@@ -189,8 +182,8 @@ class TaskFormActivity : AppCompatActivity() {
             if (on) palette.accent else palette.border, dp(1)
         )
     }
-    /** Kotak dashed mockup: judul + badge + deskripsi + switch OFF/ON. */
-    private fun toggleBox(title: String, badgeText: String, desc: String, get: () -> Boolean, set: (Boolean) -> Unit): LinearLayout {
+    /** Kotak dashed: judul + deskripsi + switch OFF/ON. */
+    private fun toggleBox(title: String, desc: String, get: () -> Boolean, set: (Boolean) -> Unit): LinearLayout {
         val sw = TextView(this).apply {
             gravity = Gravity.CENTER
             minWidth = dp(42)
@@ -213,9 +206,6 @@ class TaskFormActivity : AppCompatActivity() {
             setLineSpacing(0f, 1.25f)
             setPadding(0, 0, dp(7), 0)
             TerminalTheme.styleText(this, palette.fg, 11.5f, true)
-        })
-        row.addView(badge(badgeText).apply {
-            (layoutParams as? LinearLayout.LayoutParams)?.setMargins(0, 0, dp(7), 0)
         })
         row.addView(TextView(this).apply {
             text = desc
@@ -337,10 +327,10 @@ class TaskFormActivity : AppCompatActivity() {
         refreshPrio()
         root.addView(prioFlow)
 
-        // Pin: kotak dashed + badge [PIN] + switch (mockup)
+        // Pin: kotak dashed + switch
         root.addView(label("--PIN"))
         root.addView(toggleBox(
-            "Ditandai", "PIN", "task tampil di bagian Ditandai, paling atas",
+            "Ditandai", "task tampil di bagian Ditandai, paling atas",
             { pinnedOn }, { pinnedOn = it }
         ))
 
@@ -725,9 +715,9 @@ class TaskFormActivity : AppCompatActivity() {
         })
         refreshRem()
 
-        // Pengingat Konstan: kotak dashed + [GRATIS] + switch (mockup)
+        // Pengingat Konstan: kotak dashed + switch
         jadwalBox.addView(toggleBox(
-            "Pengingat Konstan", "GRATIS", "bunyi terus s/d ditandai selesai",
+            "Pengingat Konstan", "bunyi terus s/d ditandai selesai",
             { constantOn }, { constantOn = it }
         ))
 
