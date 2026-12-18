@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.AlarmManager
 import android.app.AlertDialog
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -958,6 +959,21 @@ class MainActivity : AppCompatActivity() {
 
         // ---------- IZIN ALARM: tinggal klik-klik ----------
         box.addView(label("\$ izin --alarm"))
+        // Status anti-kill persis layar asli sebelum mockup.
+        val nextAlarm = getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
+            .getLong("next_alarm", 0L)
+        val nextAlarmText = if (nextAlarm > System.currentTimeMillis())
+            SimpleDateFormat("EEE, d MMM yyyy HH:mm", Locale("id", "ID")).format(Date(nextAlarm))
+        else "Belum ada"
+        box.addView(label(
+            "Battery Unrestricted: ${batteryUnrestricted()}\n" +
+                "Exact Alarm: ${exactAlarmGranted()}\n" +
+                "FullScreen Intent: ${fullScreenGranted()}\n" +
+                "Alarm Berikutnya: $nextAlarmText",
+            11f, palette.fg, false
+        ))
+        box.addView(antiKillButton("[ Minta Izin Anti-Kill ]") { requestAntiKill() })
+        box.addView(antiKillButton("[ Test Alarm 5 Detik ]") { testAlarm5Detik() })
         box.addView(label("// klik baris yang [ ] buat mengaktifkan", 10f, palette.fgMuted, false))
         box.addView(permissionRow("alarm tepat waktu", exactAlarmGranted()) { requestExactAlarm() })
         box.addView(permissionRow("notifikasi", notificationsGranted()) { requestNotifications() })
@@ -1112,6 +1128,50 @@ class MainActivity : AppCompatActivity() {
 
     private fun requestOverlay() {
         openSettings(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, packageUri()))
+    }
+
+    private fun antiKillButton(text: String, onClick: () -> Unit): View =
+        TextView(this).apply {
+            this.text = text
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(6)) }
+            TerminalTheme.styleText(this, palette.accent, 12f, true)
+            TerminalTheme.applySharpBorder(this, palette.accentSoft, palette.accent)
+            setOnClickListener { onClick() }
+        }
+
+    // Minta izin anti-kill berurutan seperti layar asli: satu klik membuka
+    // pengaturan izin pertama yang masih kurang (baterai -> exact -> full screen).
+    private fun requestAntiKill() {
+        when {
+            !batteryUnrestricted() -> requestBattery()
+            !exactAlarmGranted() -> requestExactAlarm()
+            !fullScreenGranted() -> requestFullScreen()
+            else -> toastInfo("izin anti-kill sudah aktif semua")
+        }
+    }
+
+    // Test alarm pola asli: setAlarmClock 5 detik lagi, requestCode 1001/1002,
+    // tulis next_alarm (sama seperti BootReceiver asli).
+    private fun testAlarm5Detik() {
+        val nextAlarm = System.currentTimeMillis() + 5_000L
+        getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
+            .edit().putLong("next_alarm", nextAlarm).apply()
+        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = PendingIntent.getBroadcast(
+            this, 1001, Intent(this, AlarmReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val showPi = PendingIntent.getActivity(
+            this, 1002, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        am.setAlarmClock(AlarmManager.AlarmClockInfo(nextAlarm, showPi), pi)
+        toastInfo("test alarm bunyi 5 detik lagi")
+        renderAll()
     }
 
     private fun settingRow(name: String, value: String, onClick: () -> Unit): View {
