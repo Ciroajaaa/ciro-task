@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Checkbox [x] task selesai -->
+    <path
+        android:strokeColor="#33FF66"
+        android:strokeWidth="5"
+        android:pathData="M27,30h22v22h-22z" />
+    <path
+        android:strokeColor="#FFB000"
+        android:strokeWidth="5"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:pathData="M32,41l5,6l9,-12" />
+    <!-- Prompt terminal > -->
+    <path
+        android:strokeColor="#33FF66"
+        android:strokeWidth="6"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:pathData="M56,32l12,9l-12,9" />
+    <!-- Kursor blok amber _ -->
+    <path
+        android:fillColor="#FFB000"
+        android:pathData="M71,47h14v5h-14z" />
+    <!-- Baris daftar task -->
+    <path
+        android:fillColor="#1F5C33"
+        android:pathData="M27,62h48v4h-48z" />
+    <path
+        android:fillColor="#174026"
+        android:pathData="M27,71h34v4h-34z" />
+</vector>
