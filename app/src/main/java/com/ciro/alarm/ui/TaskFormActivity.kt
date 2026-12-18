@@ -421,6 +421,9 @@ class TaskFormActivity : AppCompatActivity() {
                 }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
             }
         }
+        // diisi di bawah; dideklarasikan dulu karena listener durasi memanggilnya
+        var renderCalendar: () -> Unit = {}
+        var refreshDur: () -> Unit = {}
         val dariBox = dateBox({ selectedDateMillis }) {
             selectedDateMillis = it
             Calendar.getInstance().apply { timeInMillis = it; calYear = get(Calendar.YEAR); calMonth = get(Calendar.MONTH) }
@@ -454,7 +457,7 @@ class TaskFormActivity : AppCompatActivity() {
         durContainer.addView(durSummary)
         jadwalBox.addView(durContainer)
 
-        fun refreshDur() {
+        refreshDur = {
             val fmt = java.text.SimpleDateFormat("d MMM yyyy", idLocale)
             dariBox.text = fmt.format(java.util.Date(selectedDateMillis))
             sdBox.text = fmt.format(java.util.Date(selectedDateMillis + (durDays - 1) * 86_400_000L))
@@ -506,7 +509,7 @@ class TaskFormActivity : AppCompatActivity() {
         fun refreshNoDate() { styleChip(chipNoDate, noDate, 9.5f); refreshTabs(durasiTab) }
         chipNoDate.setOnClickListener { noDate = !noDate; refreshNoDate() }
 
-        fun renderCalendar() {
+        renderCalendar = {
             calContainer.removeAllViews()
             val head = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
