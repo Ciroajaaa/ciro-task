@@ -256,6 +256,14 @@ class TaskFormActivity : AppCompatActivity() {
         refreshCat()
         root.addView(catFlow)
 
+        // Tag (tagar): bebas, terpisah dari kategori di atas.
+        root.addView(label("--TAG (tagar, terpisah dari kategori)"))
+        val etTags = input(
+            "cth. mama, belanja, deadline — pisah koma/spasi",
+            editingTask?.tags?.joinToString(", ") ?: "", 11.5f
+        )
+        root.addView(etTags)
+
         // Prioritas
         root.addView(label("--PRIORITAS"))
         val prioFlow = FlowLayout(this)
@@ -808,6 +816,7 @@ class TaskFormActivity : AppCompatActivity() {
                 val task = (editingTask ?: TaskItem(title = title)).copy(
                     title = title,
                     categoryCode = selectedCat,
+                    tags = TaskItem.parseTags(etTags.text.toString()),
                     dateMillis = if (noDate) 0L else selectedDateMillis,
                     durationMinutes = etDuration.text.toString().toIntOrNull() ?: 0,
                     timeHour = selectedHour,

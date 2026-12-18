@@ -39,6 +39,7 @@ data class TaskItem(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
     val categoryCode: String = "DEF",
+    val tags: List<String> = emptyList(), // tagar bebas, terpisah dari kategori; tanpa '#', mis. ["mama","belanja"]
     val dateMillis: Long = System.currentTimeMillis(),
     val durationMinutes: Int = 0,
     val timeHour: Int = -1,
@@ -65,6 +66,7 @@ data class TaskItem(
         put("id", id)
         put("title", title)
         put("categoryCode", categoryCode)
+        put("tags", JSONArray(tags))
         put("dateMillis", dateMillis)
         put("durationMinutes", durationMinutes)
         put("timeHour", timeHour)
@@ -97,6 +99,17 @@ data class TaskItem(
     }
 
     companion object {
+        /** Bersihkan daftar tag: buang '#' di depan, trim, buang kosong & dobel. */
+        fun normalizeTags(raw: List<String>): List<String> {
+            val seen = mutableSetOf<String>()
+            return raw.map { it.trim().trimStart('#').trim() }
+                .filter { it.isNotEmpty() && seen.add(it.lowercase()) }
+        }
+
+        /** Parse input form: pisah koma/spasi, '#' di depan dibersihkan. */
+        fun parseTags(raw: String): List<String> =
+            normalizeTags(raw.split(Regex("[,\\s]+")))
+
         fun fromJson(obj: JSONObject): TaskItem {
             val daysArr = obj.optJSONArray("repeatDays") ?: JSONArray()
             val days = (0 until daysArr.length()).map { daysArr.getInt(it) }
@@ -105,10 +118,20 @@ data class TaskItem(
                 val s = subArr.getJSONObject(it)
                 SubTask(s.getString("id"), s.getString("title"), s.optBoolean("isDone", false))
             }
+            // tags: array (backup sekarang) atau string "mama, belanja" /
+            // "#mama #belanja" (backup lama/mockup); tidak ada = kosong.
+            val tags = when (val rawTags = obj.opt("tags")) {
+                is JSONArray -> normalizeTags(
+                    (0 until rawTags.length()).map { rawTags.optString(it) }
+                )
+                is String -> parseTags(rawTags)
+                else -> emptyList()
+            }
             return TaskItem(
                 id = obj.getString("id"),
                 title = obj.getString("title"),
                 categoryCode = obj.optString("categoryCode", "DEF"),
+                tags = tags,
                 dateMillis = obj.optLong("dateMillis", System.currentTimeMillis()),
                 durationMinutes = obj.optInt("durationMinutes", 0),
                 timeHour = obj.optInt("timeHour", -1),

@@ -305,6 +305,7 @@ class TaskAdapter(
             },
             palette.amber
         )
+        item.tags.forEach { addTag("#$it", palette.amber) }
         if (item.pinned) addTag("📌", palette.amber)
         if (item.wontDo) addTag("[SKIP · tidak dilakukan]", palette.accent)
         h.meta2Tv.text = sb2

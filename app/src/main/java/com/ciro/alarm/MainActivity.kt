@@ -766,6 +766,21 @@ class MainActivity : AppCompatActivity() {
     private fun categoryNameOf(code: String): String =
         repo.getCategories().find { it.code == code }?.name ?: code
 
+    /** Tempel "#tag" amber tebal di akhir teks meta (tag terpisah dari kategori). */
+    private fun withTags(base: String, t: TaskItem): CharSequence {
+        if (t.tags.isEmpty()) return base
+        val sb = android.text.SpannableStringBuilder(base)
+        t.tags.forEach { tag ->
+            val start = sb.length
+            sb.append("  #").append(tag)
+            sb.setSpan(ForegroundColorSpan(palette.amber), start, sb.length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return sb
+    }
+
     /** Chip kode kategori mockup .tile: DEF/FAM/... aksen, kotak kecil. */
     private fun catChip(code: String): TextView = TextView(this).apply {
         text = code
@@ -843,7 +858,7 @@ class MainActivity : AppCompatActivity() {
             TerminalTheme.styleText(this, if (struck) palette.fgMuted else palette.fg, 12.5f, true)
         })
         main.addView(TextView(this).apply {
-            text = meta
+            text = withTags(meta, t)
             setPadding(0, dp(2), 0, 0)
             TerminalTheme.styleText(this, palette.fgMuted, 10.5f, false)
         })
@@ -1079,12 +1094,12 @@ class MainActivity : AppCompatActivity() {
                     })
                     texts.addView(TextView(this).apply {
                         if (t.dateMillis > 0) {
-                            text = SimpleDateFormat(
+                            text = withTags(SimpleDateFormat(
                                 if (t.timeHour >= 0) "d MMM, HH:mm" else "d MMM", idLocale
-                            ).format(Date(t.dateMillis))
+                            ).format(Date(t.dateMillis)), t)
                             TerminalTheme.styleText(this, android.graphics.Color.parseColor("#4DA3FF"), 9.5f, false)
                         } else {
-                            text = "tanpa tanggal"
+                            text = withTags("tanpa tanggal", t)
                             TerminalTheme.styleText(this, palette.fgMuted, 9.5f, false)
                         }
                         setPadding(0, dp(2), 0, 0)
@@ -1528,7 +1543,9 @@ class MainActivity : AppCompatActivity() {
         card.addView(TextView(this).apply {
             val time = if (t.timeHour >= 0)
                 String.format(Locale.getDefault(), " %02d:%02d", t.timeHour, t.timeMinute) else ""
-            text = "${catName.lowercase()} ${SimpleDateFormat("d MMM", idLocale).format(Date(t.dateMillis))}$time"
+            text = withTags(
+                "${catName.lowercase()} ${SimpleDateFormat("d MMM", idLocale).format(Date(t.dateMillis))}$time", t
+            )
             setPadding(dp(34), dp(3), 0, 0)
             TerminalTheme.styleText(this, palette.fgMuted, 10f, false)
         })
@@ -1604,7 +1621,9 @@ class MainActivity : AppCompatActivity() {
         val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
         val catName = repo.getCategories().find { it.code == t.categoryCode }?.name ?: "default"
         block.addView(TextView(this).apply {
-            text = "${fmt.format(start.time)}–${fmt.format(end.time)} · ${t.categoryCode} ${catName.lowercase()}"
+            text = withTags(
+                "${fmt.format(start.time)}–${fmt.format(end.time)} · ${t.categoryCode} ${catName.lowercase()}", t
+            )
             setPadding(dp(34), dp(2), 0, 0)
             TerminalTheme.styleText(this, color, 10f, true)
         })

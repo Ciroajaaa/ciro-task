@@ -94,6 +94,7 @@ class TaskRepository(context: Context) {
         TaskItem(title = "Task 7 hari ke depan tampil di sini", categoryCode = "FAM",
             dateMillis = at(2, 11, 48), timeHour = 11, timeMinute = 48),
         TaskItem(title = "Pakai tag biar task makin jelas", categoryCode = "PET",
+            tags = listOf("contoh"),
             dateMillis = at(2, 11, 48), timeHour = 11, timeMinute = 48),
         TaskItem(title = "Contoh task dengan fitur lengkap", categoryCode = "EDU", priority = 3,
             dateMillis = at(3, 11, 48), timeHour = 11, timeMinute = 48,
