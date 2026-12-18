@@ -83,4 +83,30 @@ object TerminalTheme {
     fun applySharpBorder(view: View, fill: Int, stroke: Int, strokePx: Int = 2) {
         view.background = sharpBox(fill, stroke, strokePx)
     }
+
+    /** Tanda $ prompt berwarna amber, teks sesudahnya tetap warna dasar TextView. */
+    fun amberDollar(text: String, palette: TerminalPalette): CharSequence {
+        val idx = text.indexOf('$')
+        if (idx < 0) return text
+        return android.text.SpannableString(text).apply {
+            setSpan(
+                android.text.style.ForegroundColorSpan(palette.amber),
+                idx, idx + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+    }
+
+    /** Status/navigation bar mengikuti tema (hitam di mode gelap, bukan ungu bawaan). */
+    fun applySystemBars(window: android.view.Window, palette: TerminalPalette) {
+        window.statusBarColor = palette.bg
+        window.navigationBarColor = palette.bg
+        val lightBg = (0.299 * Color.red(palette.bg) +
+            0.587 * Color.green(palette.bg) + 0.114 * Color.blue(palette.bg)) > 160
+        var flags = window.decorView.systemUiVisibility
+        flags = if (lightBg) flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        else flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+        flags = if (lightBg) flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        else flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+        window.decorView.systemUiVisibility = flags
+    }
 }

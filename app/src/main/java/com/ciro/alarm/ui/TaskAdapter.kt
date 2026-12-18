@@ -73,14 +73,14 @@ class TaskAdapter(
             val tv = TextView(ctx).apply {
                 layoutParams = RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(2, 14, 2, 6) }
+                ).apply { setMargins(2, 10, 2, 4) }
             }
             return HeaderVH(tv)
         }
         fun actionBtn(label: String): TextView = TextView(ctx).apply {
             text = label
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 76), ViewGroup.LayoutParams.MATCH_PARENT)
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 68), ViewGroup.LayoutParams.MATCH_PARENT)
         }
         val leftActions = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -101,11 +101,11 @@ class TaskAdapter(
             addView(actionBtn("[rm]\nHAPUS"))
         }
 
-        val checkTv = TextView(ctx).apply { setPadding(0, dp(ctx, 2), dp(ctx, 10), 0) }
-        val catTv = TextView(ctx).apply { setPadding(dp(ctx, 6), dp(ctx, 2), dp(ctx, 6), dp(ctx, 2)) }
+        val checkTv = TextView(ctx).apply { setPadding(0, dp(ctx, 1), dp(ctx, 7), 0) }
+        val catTv = TextView(ctx).apply { setPadding(dp(ctx, 5), dp(ctx, 1), dp(ctx, 5), dp(ctx, 1)) }
         val titleTv = TextView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setPadding(dp(ctx, 8), 0, dp(ctx, 4), 0)
+            setPadding(dp(ctx, 6), 0, dp(ctx, 3), 0)
         }
         val prioTv = TextView(ctx)
         val titleRow = LinearLayout(ctx).apply {
@@ -113,11 +113,11 @@ class TaskAdapter(
             gravity = Gravity.CENTER_VERTICAL
             addView(catTv); addView(titleTv); addView(prioTv)
         }
-        val metaTv = TextView(ctx).apply { setPadding(dp(ctx, 34), dp(ctx, 3), 0, 0) }
-        val noteTv = TextView(ctx).apply { setPadding(dp(ctx, 34), dp(ctx, 2), 0, 0) }
+        val metaTv = TextView(ctx).apply { setPadding(dp(ctx, 28), dp(ctx, 2), 0, 0) }
+        val noteTv = TextView(ctx).apply { setPadding(dp(ctx, 28), dp(ctx, 1), 0, 0) }
         val subsBox = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(ctx, 34), dp(ctx, 3), 0, 0)
+            setPadding(dp(ctx, 28), dp(ctx, 2), 0, 0)
         }
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -126,7 +126,7 @@ class TaskAdapter(
         }
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(ctx, 10), dp(ctx, 9), dp(ctx, 10), dp(ctx, 9))
+            setPadding(dp(ctx, 8), dp(ctx, 7), dp(ctx, 8), dp(ctx, 7))
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             )
@@ -135,7 +135,7 @@ class TaskAdapter(
         val frame = FrameLayout(ctx).apply {
             layoutParams = RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, dp(ctx, 7)) }
+            ).apply { setMargins(0, 0, 0, dp(ctx, 5)) }
             addView(leftActions); addView(rightActions); addView(card)
         }
         return TaskVH(frame, card, leftActions, rightActions, checkTv, catTv, titleTv, prioTv, metaTv, noteTv, subsBox)
@@ -146,7 +146,7 @@ class TaskAdapter(
             is TaskRow.Header -> {
                 val tv = (holder as HeaderVH).tv
                 tv.text = "> ${row.title}"
-                TerminalTheme.styleText(tv, palette.accent, 11f, true)
+                TerminalTheme.styleText(tv, palette.accent, 10.5f, true)
                 // jumlah di kanan tidak bisa di satu TextView; pakai tab sederhana
                 tv.text = "> ${row.title}  [${row.count}]"
             }
@@ -162,25 +162,25 @@ class TaskAdapter(
         TerminalTheme.applySharpBorder(h.card, palette.surface, palette.border, 2)
 
         h.checkTv.text = if (item.isDone) "[x]" else "[ ]"
-        TerminalTheme.styleText(h.checkTv, if (item.isDone) palette.accent else palette.fgMuted, 13f, true)
+        TerminalTheme.styleText(h.checkTv, if (item.isDone) palette.accent else palette.fgMuted, 12f, true)
         h.checkTv.setOnClickListener { onToggleDone(item) }
 
         h.catTv.text = item.categoryCode
-        TerminalTheme.styleText(h.catTv, palette.accent, 10f, true)
+        TerminalTheme.styleText(h.catTv, palette.accent, 9.5f, true)
         TerminalTheme.applySharpBorder(h.catTv, palette.accentSoft, palette.border, 1)
 
         h.titleTv.text = (if (item.pinned) "[PIN] " else "") + item.title
         TerminalTheme.styleText(
             h.titleTv,
             when { item.isDone || item.wontDo -> palette.fgMuted; else -> palette.fg },
-            13f, !item.isDone
+            12.5f, !item.isDone
         )
         h.titleTv.paintFlags = if (item.isDone || item.wontDo)
             h.titleTv.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
         else h.titleTv.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
 
         h.prioTv.text = when (item.priority) { 3 -> "!>>"; 2 -> ">>"; 1 -> ">"; else -> "" }
-        TerminalTheme.styleText(h.prioTv, if (item.priority >= 3) palette.danger else palette.amber, 11f, true)
+        TerminalTheme.styleText(h.prioTv, if (item.priority >= 3) palette.danger else palette.amber, 10f, true)
 
         val dateStr = SimpleDateFormat("dd MMM", Locale("id", "ID")).format(Date(item.dateMillis))
         val timeStr = if (item.timeHour >= 0)
@@ -193,22 +193,22 @@ class TaskAdapter(
         if (item.repeatUnit != RepeatUnit.NONE) tags.append("  ↻ ${repeatLabel(item)}")
         if (item.wontDo) tags.append("  [TIDAK DILAKUKAN]")
         h.metaTv.text = "${categoryName(item.categoryCode).lowercase()}  $dateStr$timeStr$tags"
-        TerminalTheme.styleText(h.metaTv, palette.fgMuted, 10.5f, false)
+        TerminalTheme.styleText(h.metaTv, palette.fgMuted, 10f, false)
 
         if (item.notes.isNotBlank()) {
             h.noteTv.visibility = View.VISIBLE
             h.noteTv.text = "// ${item.notes}"
-            TerminalTheme.styleText(h.noteTv, palette.fgMuted, 10.5f, false)
+            TerminalTheme.styleText(h.noteTv, palette.fgMuted, 10f, false)
         } else h.noteTv.visibility = View.GONE
 
         h.subsBox.removeAllViews()
         item.subtasks.forEach { st ->
             val tv = TextView(ctx).apply {
                 text = "└─ ${if (st.isDone) "[x]" else "[ ]"} ${st.title}"
-                setPadding(0, dp(ctx, 2), 0, dp(ctx, 2))
+                setPadding(0, dp(ctx, 1), 0, dp(ctx, 1))
                 setOnClickListener { onToggleSubtask(item, st.id) }
             }
-            TerminalTheme.styleText(tv, if (st.isDone) palette.fgMuted else palette.fg, 11f, false)
+            TerminalTheme.styleText(tv, if (st.isDone) palette.fgMuted else palette.fg, 10.5f, false)
             if (st.isDone) tv.paintFlags = tv.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
             h.subsBox.addView(tv)
         }
@@ -295,10 +295,10 @@ class TaskAdapter(
                             h.card.animate().translationX(-w).setDuration(160)
                                 .withEndAction { onSwipeDelete(item) }.start()
                         }
-                        tx > dp(v.context, 56) ->
-                            h.card.animate().translationX(dp(v.context, 152).toFloat()).setDuration(160).start()
-                        tx < -dp(v.context, 56) ->
-                            h.card.animate().translationX(-dp(v.context, 152).toFloat()).setDuration(160).start()
+                        tx > dp(v.context, 48) ->
+                            h.card.animate().translationX(dp(v.context, 136).toFloat()).setDuration(160).start()
+                        tx < -dp(v.context, 48) ->
+                            h.card.animate().translationX(-dp(v.context, 136).toFloat()).setDuration(160).start()
                         else -> closeCard(h)
                     }
                     v.parent?.requestDisallowInterceptTouchEvent(false)

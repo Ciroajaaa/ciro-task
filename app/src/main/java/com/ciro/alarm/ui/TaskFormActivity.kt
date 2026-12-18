@@ -98,20 +98,20 @@ class TaskFormActivity : AppCompatActivity() {
 
     private fun label(text: String): TextView = TextView(this).apply {
         this.text = text
-        setPadding(0, dp(12), 0, dp(5))
-        TerminalTheme.styleText(this, palette.fgMuted, 10.5f, true)
+        setPadding(0, dp(9), 0, dp(4))
+        TerminalTheme.styleText(this, palette.fgMuted, 10f, true)
     }
 
     private fun chip(text: String): TextView = TextView(this).apply {
         this.text = text
         gravity = Gravity.CENTER
         includeFontPadding = false
-        setPadding(dp(10), dp(6), dp(10), dp(6))
+        setPadding(dp(8), dp(4), dp(8), dp(4))
         isClickable = true
         isFocusable = true
     }
 
-    private fun styleChip(tv: TextView, active: Boolean, sizeSp: Float = 11f) {
+    private fun styleChip(tv: TextView, active: Boolean, sizeSp: Float = 10.5f) {
         TerminalTheme.styleText(tv, if (active) palette.accent else palette.fg, sizeSp, active)
         TerminalTheme.applySharpBorder(
             tv,
@@ -120,11 +120,11 @@ class TaskFormActivity : AppCompatActivity() {
         )
     }
 
-    private fun input(hintText: String, value: String = "", sizeSp: Float = 12f): EditText =
+    private fun input(hintText: String, value: String = "", sizeSp: Float = 11.5f): EditText =
         EditText(this).apply {
             hint = hintText
             setText(value)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             TerminalTheme.styleText(this, palette.fg, sizeSp)
             setHintTextColor(palette.fgMuted)
             TerminalTheme.applySharpBorder(this, palette.surface, palette.border)
@@ -134,6 +134,7 @@ class TaskFormActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         repo = TaskRepository(this)
         palette = TerminalTheme.palette(repo.getThemeMode())
+        TerminalTheme.applySystemBars(window, palette)
 
         val taskId = intent.getStringExtra("task_id")
         editingTask = if (taskId != null) repo.getTasks().find { it.id == taskId } else null
@@ -172,7 +173,7 @@ class TaskFormActivity : AppCompatActivity() {
         val scroll = ScrollView(this).apply { setBackgroundColor(palette.bg) }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(20))
+            setPadding(dp(10), dp(10), dp(10), dp(16))
         }
         scroll.addView(root)
         setContentView(scroll)
@@ -181,8 +182,10 @@ class TaskFormActivity : AppCompatActivity() {
 
         // Header
         root.addView(TextView(this).apply {
-            text = if (editingTask == null) "$ nano task_baru.txt" else "$ nano task_edit.txt"
-            TerminalTheme.styleText(this, palette.accent, 15f, true)
+            text = TerminalTheme.amberDollar(
+                if (editingTask == null) "$ nano task_baru.txt" else "$ nano task_edit.txt", palette
+            )
+            TerminalTheme.styleText(this, palette.accent, 13.5f, true)
         })
 
         root.addView(label("--JUDUL TASK"))
@@ -232,16 +235,16 @@ class TaskFormActivity : AppCompatActivity() {
         // Kotak jadwal
         val jadwalBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(12))
+            setPadding(dp(8), dp(8), dp(8), dp(9))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
+            ).apply { topMargin = dp(9) }
             TerminalTheme.applySharpBorder(this, palette.bg, palette.border)
         }
         root.addView(jadwalBox)
         jadwalBox.addView(TextView(this).apply {
-            text = "$ JADWAL --TANGGAL --PENGINGAT --ULANGI"
-            TerminalTheme.styleText(this, palette.amber, 11f, true)
+            text = TerminalTheme.amberDollar("$ JADWAL --TANGGAL --PENGINGAT --ULANGI", palette)
+            TerminalTheme.styleText(this, palette.accent, 10.5f, true)
         })
 
         // Tanggal / Durasi
@@ -252,12 +255,14 @@ class TaskFormActivity : AppCompatActivity() {
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val tabTanggal = TextView(this).apply {
             text = "Tanggal"; gravity = Gravity.CENTER; includeFontPadding = false
-            setPadding(0, dp(7), 0, dp(7)); isClickable = true
+            setPadding(0, dp(3), 0, dp(3))
+                        setLineSpacing(0f, 0.8f); isClickable = true
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val tabDurasi = TextView(this).apply {
             text = "Durasi"; gravity = Gravity.CENTER; includeFontPadding = false
-            setPadding(0, dp(7), 0, dp(7)); isClickable = true
+            setPadding(0, dp(3), 0, dp(3))
+                        setLineSpacing(0f, 0.8f); isClickable = true
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         tabRow.addView(tabTanggal)
@@ -289,9 +294,9 @@ class TaskFormActivity : AppCompatActivity() {
         jadwalBox.addView(durContainer)
 
         fun refreshTabs(showDurasi: Boolean) {
-            TerminalTheme.styleText(tabTanggal, if (!showDurasi) palette.accent else palette.fgMuted, 11.5f, !showDurasi)
+            TerminalTheme.styleText(tabTanggal, if (!showDurasi) palette.accent else palette.fgMuted, 11f, !showDurasi)
             TerminalTheme.applySharpBorder(tabTanggal, if (!showDurasi) palette.accentSoft else palette.surface, palette.border)
-            TerminalTheme.styleText(tabDurasi, if (showDurasi) palette.accent else palette.fgMuted, 11.5f, showDurasi)
+            TerminalTheme.styleText(tabDurasi, if (showDurasi) palette.accent else palette.fgMuted, 11f, showDurasi)
             TerminalTheme.applySharpBorder(tabDurasi, if (showDurasi) palette.accentSoft else palette.surface, palette.border)
             calContainer.visibility = if (showDurasi) View.GONE else View.VISIBLE
             durContainer.visibility = if (showDurasi) View.VISIBLE else View.GONE
@@ -311,16 +316,16 @@ class TaskFormActivity : AppCompatActivity() {
             val head = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(8), 0, dp(6))
+                setPadding(0, dp(6), 0, dp(4))
             }
             head.addView(TextView(this).apply {
                 text = "${monthNames[calMonth]}  $calYear"
-                TerminalTheme.styleText(this, palette.accent, 12f, true)
+                TerminalTheme.styleText(this, palette.accent, 11.5f, true)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
             listOf("<" to -1, ">" to 1).forEach { (sym, delta) ->
                 val c = chip(sym)
-                styleChip(c, false, 11f)
+                styleChip(c, false, 10.5f)
                 (c.layoutParams as? ViewGroup.MarginLayoutParams)?.leftMargin = dp(6)
                 c.setOnClickListener {
                     calMonth += delta
@@ -336,8 +341,8 @@ class TaskFormActivity : AppCompatActivity() {
             listOf("SEN", "SEL", "RAB", "KAM", "JUM", "SAB", "MIN").forEach { d ->
                 weekRow.addView(TextView(this).apply {
                     text = d; gravity = Gravity.CENTER; includeFontPadding = false
-                    setPadding(0, dp(2), 0, dp(4))
-                    TerminalTheme.styleText(this, palette.amber, 9.5f, true)
+                    setPadding(0, dp(1), 0, dp(3))
+                    TerminalTheme.styleText(this, palette.amber, 9f, true)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
             }
@@ -371,9 +376,10 @@ class TaskFormActivity : AppCompatActivity() {
                         text = day.get(Calendar.DAY_OF_MONTH).toString() + if (hasTask) "\n*" else ""
                         gravity = Gravity.CENTER
                         includeFontPadding = false
-                        setPadding(0, dp(5), 0, dp(5))
+                        setPadding(0, dp(3), 0, dp(3))
+                        setLineSpacing(0f, 0.8f)
                         isClickable = true
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
                             .apply { setMargins(dp(1), dp(1), dp(1), dp(1)) }
                         TerminalTheme.styleText(
                             this,
@@ -382,7 +388,7 @@ class TaskFormActivity : AppCompatActivity() {
                                 inMonth -> palette.fg
                                 else -> palette.fgMuted
                             },
-                            11f, isSel
+                            10.5f, isSel
                         )
                         TerminalTheme.applySharpBorder(
                             this,
@@ -412,8 +418,8 @@ class TaskFormActivity : AppCompatActivity() {
             calContainer.addView(TextView(this).apply {
                 text = "> Dipilih: ${dayNames[sel.get(Calendar.DAY_OF_WEEK) - 1]}, " +
                     "${sel.get(Calendar.DAY_OF_MONTH)} ${monthNames[sel.get(Calendar.MONTH)].take(3)} ${sel.get(Calendar.YEAR)}"
-                setPadding(0, dp(8), 0, 0)
-                TerminalTheme.styleText(this, palette.accent, 11f, true)
+                setPadding(0, dp(6), 0, 0)
+                TerminalTheme.styleText(this, palette.accent, 10.5f, true)
             })
         }
         renderCalendar()
@@ -668,15 +674,17 @@ class TaskFormActivity : AppCompatActivity() {
 
         // Simpan: aksen tapi ramping, huruf kecil
         val btnSave = TextView(this).apply {
-            text = if (editingTask == null) "$ simpan task" else "$ update task"
+            text = TerminalTheme.amberDollar(
+                if (editingTask == null) "$ simpan task" else "$ update task", palette
+            )
             gravity = Gravity.CENTER
             includeFontPadding = false
-            setPadding(0, dp(11), 0, dp(11))
+            setPadding(0, dp(7), 0, dp(7))
             isClickable = true
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(16) }
-            TerminalTheme.styleText(this, palette.onAccent, 12.5f, true)
+            TerminalTheme.styleText(this, palette.onAccent, 11.5f, true)
             TerminalTheme.applySharpBorder(this, palette.accent, palette.accent)
             setOnClickListener {
                 val title = etTitle.text.toString().trim()
@@ -710,15 +718,15 @@ class TaskFormActivity : AppCompatActivity() {
 
         if (editingTask != null) {
             val btnDelete = TextView(this).apply {
-                text = "$ rm hapus task ini"
+                text = TerminalTheme.amberDollar("$ rm hapus task ini", palette)
                 gravity = Gravity.CENTER
                 includeFontPadding = false
-                setPadding(0, dp(9), 0, dp(9))
+                setPadding(0, dp(7), 0, dp(7))
                 isClickable = true
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = dp(8) }
-                TerminalTheme.styleText(this, palette.danger, 11.5f, true)
+                TerminalTheme.styleText(this, palette.danger, 11f, true)
                 TerminalTheme.applySharpBorder(this, palette.surface, palette.danger)
                 setOnClickListener {
                     android.app.AlertDialog.Builder(this@TaskFormActivity)

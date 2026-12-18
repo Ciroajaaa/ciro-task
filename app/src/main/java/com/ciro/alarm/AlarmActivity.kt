@@ -38,6 +38,7 @@ class AlarmActivity : AppCompatActivity() {
 
         val repo = TaskRepository(this)
         val palette = TerminalTheme.palette(repo.getThemeMode())
+        TerminalTheme.applySystemBars(window, palette)
         val task = repo.getTasks().firstOrNull { !it.isDone && (it.reminderEnabled || it.constantReminder) }
             ?: repo.getTasks().firstOrNull { !it.isDone }
         fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -52,13 +53,13 @@ class AlarmActivity : AppCompatActivity() {
 
         fun tv(text: String, size: Float, color: Int, bold: Boolean = false, center: Boolean = true) =
             TextView(this).apply {
-                this.text = text
+                this.text = TerminalTheme.amberDollar(text, palette)
                 if (center) gravity = Gravity.CENTER
                 setPadding(0, dp(4), 0, dp(4))
                 TerminalTheme.styleText(this, color, size, bold)
             }
 
-        root.addView(tv("\$ alarm --bunyi", 12f, palette.amber, true))
+        root.addView(tv("\$ alarm --bunyi", 12f, palette.accent, true))
         root.addView(tv(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()), 56f, palette.accent, true))
         root.addView(tv(
             SimpleDateFormat("EEEE, dd MMM yyyy", Locale("id", "ID")).format(Date()),

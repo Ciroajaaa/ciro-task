@@ -81,11 +81,11 @@ class MainActivity : AppCompatActivity() {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(6))
+            setPadding(dp(8), dp(8), dp(8), dp(4))
         }
         val logo = TextView(this).apply {
             text = "~/ct"
-            setPadding(dp(7), dp(3), dp(7), dp(3))
+            setPadding(dp(6), dp(2), dp(6), dp(2))
         }
         logo.tag = "logo"
         val title = TextView(this).apply {
@@ -93,21 +93,23 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         title.tag = "title"
-        val bell = smallBtn("🔔") {
-            startActivity(Intent(this, AlarmActivity::class.java))
-        }
-        val themeBtn = smallBtn("◐") {
+        val themeBtn = smallBtn("☾") {
             val modes = TerminalThemeMode.values()
             repo.setThemeMode(modes[(repo.getThemeMode().ordinal + 1) % modes.size])
             renderAll()
         }
-        header.addView(logo); header.addView(title); header.addView(bell); header.addView(themeBtn)
+        val bell = smallBtn("🔔") {
+            startActivity(Intent(this, AlarmActivity::class.java))
+        }
+        val dotsBtn = smallBtn("⋮") { page = "Profil"; renderAll() }
+        header.addView(logo); header.addView(title)
+        header.addView(themeBtn); header.addView(bell); header.addView(dotsBtn)
         root.addView(header)
 
         // Tab atas horizontal
         topTabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(10), dp(2), dp(10), dp(6))
+            setPadding(dp(8), dp(1), dp(8), dp(4))
         }
         root.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -122,7 +124,10 @@ class MainActivity : AppCompatActivity() {
         // Nav bawah ./ Tasks ./ Kalender ...
         bottomNav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(6), dp(6), dp(6), dp(8))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(8), dp(4), dp(8), dp(8)) }
         }
         root.addView(bottomNav)
 
@@ -131,30 +136,35 @@ class MainActivity : AppCompatActivity() {
 
     private fun smallBtn(label: String, onClick: () -> Unit): Button = Button(this).apply {
         text = label
-        minWidth = 0; minimumWidth = 0
-        setPadding(dp(10), dp(2), dp(10), dp(2))
+        minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+        setPadding(dp(8), dp(4), dp(8), dp(4))
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(dp(6), 0, 0, 0) }
+        ).apply { setMargins(dp(5), 0, 0, 0) }
         setOnClickListener { onClick() }
     }
 
     private fun styleSmallBtn(b: Button) {
-        TerminalTheme.styleText(b, palette.fg, 12f, true)
+        TerminalTheme.styleText(b, palette.fg, 11f, true)
         TerminalTheme.applySharpBorder(b, palette.surface, palette.border)
     }
 
     private fun renderAll() {
         palette = TerminalTheme.palette(repo.getThemeMode())
+        TerminalTheme.applySystemBars(window, palette)
         root.setBackgroundColor(palette.bg)
         // header
         val header = root.getChildAt(0) as LinearLayout
         val logo = header.getChildAt(0) as TextView
-        TerminalTheme.styleText(logo, palette.onAccent, 11f, true)
+        TerminalTheme.styleText(logo, palette.onAccent, 10.5f, true)
         TerminalTheme.applySharpBorder(logo, palette.accent, palette.accent)
-        TerminalTheme.styleText(header.getChildAt(1) as TextView, palette.accent, 13f, true)
+        (header.getChildAt(1) as TextView).apply {
+            text = TerminalTheme.amberDollar(" \$ ciro@task:~_", palette)
+            TerminalTheme.styleText(this, palette.accent, 12.5f, true)
+        }
         styleSmallBtn(header.getChildAt(2) as Button)
         styleSmallBtn(header.getChildAt(3) as Button)
+        styleSmallBtn(header.getChildAt(4) as Button)
 
         renderTabs()
         renderPage()
@@ -166,28 +176,28 @@ class MainActivity : AppCompatActivity() {
         pages.forEach { p ->
             val tv = TextView(this).apply {
                 text = "> $p"
-                setPadding(dp(6), dp(4), dp(14), dp(4))
+                setPadding(dp(5), dp(3), dp(11), dp(3))
                 setOnClickListener { page = p; renderAll() }
             }
             val active = p == page
-            TerminalTheme.styleText(tv, if (active) palette.accent else palette.fgMuted, 12f, active)
+            TerminalTheme.styleText(tv, if (active) palette.accent else palette.fgMuted, 11.5f, active)
             topTabs.addView(tv)
         }
     }
 
     private fun renderBottomNav() {
         bottomNav.removeAllViews()
-        bottomNav.setBackgroundColor(palette.surface)
+        TerminalTheme.applySharpBorder(bottomNav, palette.surface, palette.border, 1)
         pages.forEach { p ->
             val tv = TextView(this).apply {
                 text = "./ $p"
                 gravity = Gravity.CENTER
-                setPadding(dp(2), dp(7), dp(2), dp(7))
+                setPadding(dp(2), dp(5), dp(2), dp(5))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener { page = p; renderAll() }
             }
             val active = p == page
-            TerminalTheme.styleText(tv, if (active) palette.accent else palette.fgMuted, 11f, active)
+            TerminalTheme.styleText(tv, if (active) palette.accent else palette.fgMuted, 10.5f, active)
             if (active) TerminalTheme.applySharpBorder(tv, palette.accentSoft, palette.accent, 1)
             bottomNav.addView(tv)
         }
@@ -212,13 +222,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun pageBox(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(10), dp(4), dp(10), dp(16))
+        setPadding(dp(8), dp(3), dp(8), dp(12))
     }
 
     private fun label(text: String, size: Float = 11f, color: Int = palette.fgMuted, bold: Boolean = true): TextView =
         TextView(this).apply {
-            this.text = text
-            setPadding(0, dp(10), 0, dp(6))
+            this.text = TerminalTheme.amberDollar(text, palette)
+            setPadding(0, dp(8), 0, dp(4))
             TerminalTheme.styleText(this, color, size, bold)
         }
 
@@ -227,20 +237,20 @@ class MainActivity : AppCompatActivity() {
         val frame = FrameLayout(this)
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(2), dp(10), 0)
+            setPadding(dp(8), dp(1), dp(8), 0)
         }
 
         val pathTv = TextView(this).apply {
-            text = "\$ ~/tasks --all"
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            text = TerminalTheme.amberDollar("\$ ~/tasks --all", palette)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
         }
-        TerminalTheme.styleText(pathTv, palette.accent, 12f, true)
+        TerminalTheme.styleText(pathTv, palette.accent, 11.5f, true)
         TerminalTheme.applySharpBorder(pathTv, palette.surface, palette.border)
         col.addView(pathTv)
 
         chipRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(8), 0, dp(8))
+            setPadding(0, dp(6), 0, dp(6))
         }
         col.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -248,10 +258,10 @@ class MainActivity : AppCompatActivity() {
         })
 
         val search = EditText(this).apply {
-            hint = "\$ grep task..."
+            hint = TerminalTheme.amberDollar("\$ grep task...", palette)
             setText(searchQuery)
             setSelection(searchQuery.length)
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(dp(8), dp(5), dp(8), dp(5))
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
@@ -261,7 +271,7 @@ class MainActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: Editable?) {}
             })
         }
-        TerminalTheme.styleText(search, palette.fg, 12f)
+        TerminalTheme.styleText(search, palette.fg, 11.5f)
         search.setHintTextColor(palette.fgMuted)
         TerminalTheme.applySharpBorder(search, palette.surface, palette.border)
         col.addView(search)
@@ -300,7 +310,7 @@ class MainActivity : AppCompatActivity() {
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = this@MainActivity.adapter
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            setPadding(0, dp(4), 0, dp(70))
+            setPadding(0, dp(3), 0, dp(56))
             clipToPadding = false
         }
         col.addView(recycler)
@@ -308,14 +318,14 @@ class MainActivity : AppCompatActivity() {
 
         val fab = Button(this).apply {
             text = "+\nadd"
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.END or Gravity.BOTTOM
-            ).apply { setMargins(0, 0, dp(14), dp(14)) }
+            ).apply { setMargins(0, 0, dp(10), dp(10)) }
             setOnClickListener { startActivity(Intent(this@MainActivity, TaskFormActivity::class.java)) }
         }
-        TerminalTheme.styleText(fab, palette.onAccent, 13f, true)
+        TerminalTheme.styleText(fab, palette.onAccent, 11.5f, true)
         TerminalTheme.applySharpBorder(fab, palette.accent, palette.accent)
         frame.addView(fab)
 
@@ -335,11 +345,19 @@ class MainActivity : AppCompatActivity() {
         entries.forEach { (code, count, name) ->
             val active = code == currentCat
             val tv = TextView(this).apply {
-                text = "$code\n$count\n$name"
-                setPadding(dp(10), dp(6), dp(10), dp(6))
+                val head = "$code $count"
+                text = android.text.SpannableString("$head\n$name").apply {
+                    setSpan(
+                        android.text.style.RelativeSizeSpan(0.72f),
+                        head.length + 1, length,
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                }
+                setLineSpacing(0f, 0.9f)
+                setPadding(dp(8), dp(5), dp(8), dp(5))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, dp(7), 0) }
+                ).apply { setMargins(0, 0, dp(5), 0) }
                 setOnClickListener { currentCat = code; renderChips(); refreshTaskRows() }
             }
             TerminalTheme.styleText(tv, if (active) palette.accent else palette.fgMuted, 11f, active)
@@ -350,11 +368,12 @@ class MainActivity : AppCompatActivity() {
             row.addView(tv)
         }
         val cfg = TextView(this).apply {
-            text = "CFG\n⚙\nKELOLA"
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            text = "CFG ⚙\nKELOLA"
+            setLineSpacing(0f, 0.9f)
+            setPadding(dp(8), dp(5), dp(8), dp(5))
             setOnClickListener { page = "Profil"; renderAll() }
         }
-        TerminalTheme.styleText(cfg, palette.fgMuted, 11f, false)
+        TerminalTheme.styleText(cfg, palette.fgMuted, 10f, false)
         TerminalTheme.applySharpBorder(cfg, palette.surface, palette.border)
         row.addView(cfg)
     }
@@ -416,7 +435,7 @@ class MainActivity : AppCompatActivity() {
                 val d = day++
                 val cell = TextView(this).apply {
                     gravity = Gravity.CENTER
-                    setPadding(0, dp(8), 0, dp(8))
+                    setPadding(0, dp(6), 0, dp(6))
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                         .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
                 }
@@ -529,7 +548,7 @@ class MainActivity : AppCompatActivity() {
         }
         val contentCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val search = EditText(this).apply {
-            hint = "\$ grep task..."
+            hint = TerminalTheme.amberDollar("\$ grep task...", palette)
             setPadding(dp(10), dp(8), dp(10), dp(8))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             addTextChangedListener(object : TextWatcher {
@@ -541,7 +560,7 @@ class MainActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: Editable?) {}
             })
         }
-        TerminalTheme.styleText(search, palette.fg, 12f)
+        TerminalTheme.styleText(search, palette.fg, 11.5f)
         search.setHintTextColor(palette.fgMuted)
         TerminalTheme.applySharpBorder(search, palette.surface, palette.border)
         val filterBtn = TextView(this).apply {
@@ -563,14 +582,14 @@ class MainActivity : AppCompatActivity() {
         frame.addView(scrollPage(box))
         val fab = Button(this).apply {
             text = "+\nadd"
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.END or Gravity.BOTTOM
-            ).apply { setMargins(0, 0, dp(14), dp(14)) }
+            ).apply { setMargins(0, 0, dp(10), dp(10)) }
             setOnClickListener { startActivity(Intent(this@MainActivity, TaskFormActivity::class.java)) }
         }
-        TerminalTheme.styleText(fab, palette.onAccent, 13f, true)
+        TerminalTheme.styleText(fab, palette.onAccent, 11.5f, true)
         TerminalTheme.applySharpBorder(fab, palette.accent, palette.accent)
         frame.addView(fab)
         return frame
