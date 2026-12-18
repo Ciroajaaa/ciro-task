@@ -443,12 +443,15 @@ class MainActivity : AppCompatActivity() {
                     setSpan(android.text.style.ForegroundColorSpan(palette.accent), 0, code.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     setSpan(android.text.style.RelativeSizeSpan(1.15f), 0, code.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     setSpan(android.text.style.ForegroundColorSpan(palette.fg), countStart, nameStart - 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(android.text.style.RelativeSizeSpan(1.05f), countStart, nameStart - 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     setSpan(android.text.style.ForegroundColorSpan(palette.fgMuted), nameStart, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(android.text.style.RelativeSizeSpan(0.78f), nameStart, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(android.text.style.RelativeSizeSpan(0.65f), nameStart, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(android.text.style.ScaleXSpan(0.92f), nameStart, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
                 setLineSpacing(0f, 1.05f)
-                minWidth = dp(92)
-                setPadding(dp(10), dp(8), dp(10), dp(8))
+                letterSpacing = -0.02f
+                minWidth = dp(76)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { setMargins(0, 0, dp(6), 0) }
@@ -466,11 +469,13 @@ class MainActivity : AppCompatActivity() {
                 setSpan(android.text.style.ForegroundColorSpan(palette.accent), 0, 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(android.text.style.RelativeSizeSpan(1.15f), 0, 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(android.text.style.ForegroundColorSpan(palette.fgMuted), 6, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(android.text.style.RelativeSizeSpan(0.78f), 6, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.RelativeSizeSpan(0.65f), 6, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.ScaleXSpan(0.92f), 6, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             setLineSpacing(0f, 1.05f)
-            minWidth = dp(92)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            letterSpacing = -0.02f
+            minWidth = dp(76)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             setOnClickListener { page = "Profil"; renderAll() }
         }
         TerminalTheme.styleText(cfg, palette.fg, 12f, true)
