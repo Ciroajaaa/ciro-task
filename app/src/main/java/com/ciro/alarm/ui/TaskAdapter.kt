@@ -28,7 +28,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 sealed class TaskRow {
-    data class Header(val title: String, val count: Int) : TaskRow()
+    data class Header(val title: String, val count: Int, val collapsed: Boolean = false) : TaskRow()
     data class Task(val item: TaskItem) : TaskRow()
 }
 
@@ -66,7 +66,8 @@ class TaskAdapter(
     private val onSwipeComplete: (TaskItem) -> Unit,
     private val onSwipeDelete: (TaskItem) -> Unit,
     private val onPin: (TaskItem) -> Unit,
-    private val onWontDo: (TaskItem) -> Unit
+    private val onWontDo: (TaskItem) -> Unit,
+    private val onHeaderClick: (String) -> Unit = {}
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     fun update(newRows: List<TaskRow>, newPalette: TerminalPalette) {
@@ -208,14 +209,25 @@ class TaskAdapter(
         when (val row = rows[position]) {
             is TaskRow.Header -> {
                 val h = holder as HeaderVH
-                val s = SpannableString("> ${row.title}")
+                // Header seksi bisa ditekan: ">" terbuka, "»" terlipat (mockup).
+                val collapsible = row.count > 0
+                val s = SpannableString("${if (row.collapsed) "»" else ">"} ${row.title}")
                 s.setSpan(ForegroundColorSpan(palette.amber), 0, 1, 0)
                 h.label.text = s
                 h.label.letterSpacing = 0.05f
-                TerminalTheme.styleText(h.label, palette.accent, 12.5f, true)
+                TerminalTheme.styleText(
+                    h.label,
+                    if (row.collapsed) palette.fgMuted else palette.accent, 12.5f, true
+                )
                 h.count.text = if (row.count > 0) "[${row.count}]" else ""
                 TerminalTheme.styleText(h.count, palette.fgMuted, 11.8f, true)
                 h.line.lineColor = palette.border
+                h.root.isClickable = collapsible
+                h.root.isFocusable = collapsible
+                h.root.contentDescription = if (collapsible)
+                    "${row.title}, ${if (row.collapsed) "terlipat, tekan untuk buka daftar" else "tekan untuk lipat daftar"}"
+                else null
+                h.root.setOnClickListener(if (collapsible) View.OnClickListener { onHeaderClick(row.title) } else null)
             }
             is TaskRow.Task -> bindTask(holder as TaskVH, row.item)
         }

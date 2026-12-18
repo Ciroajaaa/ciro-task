@@ -192,7 +192,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(content)
 
-        // Nav bawah ./ Tasks ./ Kalender ...
+        // Nav bawah ./Task ./Kalender ... (tanpa spasi)
         bottomNav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(3), dp(3), dp(3), dp(3))
@@ -314,7 +314,9 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener { page = p; renderAll() }
                 TerminalTheme.styleText(this, color, 11.2f, active)
-                val s = SpannableString("./ $p")
+                // Bottom nav: ./Task (singular) ./Kalender ./Stats ./Riwayat ./Profil, tanpa spasi.
+                val navLabel = if (p == "Tasks") "Task" else p
+                val s = SpannableString("./$navLabel")
                 s.setSpan(ForegroundColorSpan(ColorUtils.setAlphaComponent(color, 153)), 0, 2, 0)
                 s.setSpan(RelativeSizeSpan(0.94f), 0, 2, 0)
                 text = s
@@ -452,7 +454,13 @@ class MainActivity : AppCompatActivity() {
                     .setAction("UNDO") { repo.upsertTask(t); AlarmScheduler.schedule(this, t); refreshTaskRows(); renderChips() }.show()
             },
             onPin = { t -> repo.upsertTask(t.copy(pinned = !t.pinned)); refreshTaskRows() },
-            onWontDo = { t -> val w = t.copy(wontDo = true); repo.upsertTask(w); AlarmScheduler.cancel(this, w); refreshTaskRows() }
+            onWontDo = { t -> val w = t.copy(wontDo = true); repo.upsertTask(w); AlarmScheduler.cancel(this, w); refreshTaskRows() },
+            onHeaderClick = { title ->
+                val key = "collapse_task_$title"
+                val prefs = settingsPrefs()
+                prefs.edit().putBoolean(key, !prefs.getBoolean(key, false)).apply()
+                refreshTaskRows()
+            }
         )
         val recycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
@@ -503,7 +511,11 @@ class MainActivity : AppCompatActivity() {
                 currentCat = code; renderChips(); refreshTaskRows()
             })
         }
-        row.addView(categoryTile("CFG", "⚙", "KELOLA", false) { page = "Profil"; renderAll() })
+        row.addView(categoryTile("CFG", "⚙", "KELOLA", false) {
+            // Shortcut CFG langsung membuka bagian Kategori di Profil.
+            settingsPrefs().edit().putBoolean("collapse_profil_kategori", false).apply()
+            page = "Profil"; renderAll()
+        })
     }
 
     // Tile kategori persis mockup .cat (perbaikan-tile-kategori.md).
@@ -563,10 +575,17 @@ class MainActivity : AppCompatActivity() {
         val later = all.filter { !it.isDone && it.dateMillis >= next7End }
         val done = all.filter { it.isDone }
         val rows = mutableListOf<TaskRow>()
-        if (today.isNotEmpty()) { rows += TaskRow.Header("TODAY", today.size); today.forEach { rows += TaskRow.Task(it) } }
-        if (next.isNotEmpty()) { rows += TaskRow.Header("NEXT_7D", next.size); next.forEach { rows += TaskRow.Task(it) } }
-        if (later.isNotEmpty()) { rows += TaskRow.Header("NANTI", later.size); later.forEach { rows += TaskRow.Task(it) } }
-        if (done.isNotEmpty()) { rows += TaskRow.Header("DONE", done.size); done.forEach { rows += TaskRow.Task(it) } }
+        // Seksi TODAY/NEXT_7D/DONE (dan NANTI) bisa dilipat; state tersimpan di prefs.
+        fun addSection(title: String, items: List<TaskItem>) {
+            if (items.isEmpty()) return
+            val collapsed = settingsPrefs().getBoolean("collapse_task_$title", false)
+            rows += TaskRow.Header(title, items.size, collapsed)
+            if (!collapsed) items.forEach { rows += TaskRow.Task(it) }
+        }
+        addSection("TODAY", today)
+        addSection("NEXT_7D", next)
+        addSection("NANTI", later)
+        addSection("DONE", done)
         if (rows.isEmpty()) rows += TaskRow.Header("kosong — \$ +add buat task baru", 0)
         ad.update(rows, palette)
     }
@@ -1465,7 +1484,7 @@ class MainActivity : AppCompatActivity() {
     // mockup (1rem = 16sp): sec-head .78rem, set-row .78rem, pick .72rem, dst.
     private fun settingsPrefs() = getSharedPreferences("ciro_task_settings", Context.MODE_PRIVATE)
 
-    private fun secHead(title: String, tag: String?): LinearLayout {
+    private fun secHead(title: String, tag: String?, collapsed: Boolean = false): LinearLayout {
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -1478,14 +1497,14 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(1), 0, dp(1), dp(4))
         }
         row.addView(TextView(this).apply {
-            // ::before "> " warna amber (rose), judul aksen uppercase ls .05
-            text = android.text.SpannableString("> ${title.uppercase()}").apply {
+            // ::before "> " terbuka / "» " terlipat, warna amber, judul uppercase ls .05
+            text = android.text.SpannableString("${if (collapsed) "»" else ">"} ${title.uppercase()}").apply {
                 setSpan(android.text.style.ForegroundColorSpan(palette.amber), 0, 1,
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             letterSpacing = 0.05f
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            TerminalTheme.styleText(this, palette.accent, 12.5f, true)
+            TerminalTheme.styleText(this, if (collapsed) palette.fgMuted else palette.accent, 12.5f, true)
         })
         if (tag != null) row.addView(TextView(this).apply {
             text = "[$tag]"
@@ -1501,6 +1520,49 @@ class MainActivity : AppCompatActivity() {
             }
         })
         return wrap
+    }
+
+
+    /**
+     * Bagian Profil yang bisa dilipat (mockup): header ditekan untuk buka/tutup
+     * isi di bawahnya. Default tertutup, state tersimpan di prefs
+     * ("collapse_profil_<key>") jadi tetap sama setelah app dibuka lagi.
+     * Mengembalikan container isi; pemanggil menambahkan view ke container itu.
+     */
+    private fun collapsibleSection(
+        box: LinearLayout, key: String, title: String, tag: String?
+    ): LinearLayout {
+        val prefsKey = "collapse_profil_$key"
+        var collapsed = settingsPrefs().getBoolean(prefsKey, true)
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            visibility = if (collapsed) View.GONE else View.VISIBLE
+        }
+        var head = secHead(title, tag, collapsed)
+        fun wireHead() {
+            head.isClickable = true
+            head.isFocusable = true
+            head.contentDescription =
+                "$title, ${if (collapsed) "terlipat, tekan untuk buka" else "tekan untuk lipat"}"
+            head.setOnClickListener {
+                collapsed = !collapsed
+                settingsPrefs().edit().putBoolean(prefsKey, collapsed).apply()
+                body.visibility = if (collapsed) View.GONE else View.VISIBLE
+                // Bangun ulang header supaya tanda > / » dan redupnya ikut berubah.
+                val idx = box.indexOfChild(head)
+                box.removeView(head)
+                head = secHead(title, tag, collapsed)
+                wireHead()
+                box.addView(head, idx)
+            }
+        }
+        wireHead()
+        box.addView(head)
+        box.addView(body)
+        return body
     }
 
     private fun dashedBtn(text: String, onClick: () -> Unit): TextView = TextView(this).apply {
@@ -1677,7 +1739,7 @@ class MainActivity : AppCompatActivity() {
         box.addView(statsRow)
 
         // ----- KATEGORI --KELOLA -----
-        box.addView(secHead("kategori --kelola", cats.size.toString()))
+        val kategoriBody = collapsibleSection(box, "kategori", "kategori --kelola", cats.size.toString())
         cats.forEachIndexed { index, c ->
             val count = tasks.count { it.categoryCode == c.code }
             val row = LinearLayout(this).apply {
@@ -1735,9 +1797,9 @@ class MainActivity : AppCompatActivity() {
                     .setPositiveButton("ya, hapus") { _, _ -> repo.deleteCategory(c.code); renderAll() }
                     .setNegativeButton("batal", null).show()
             })
-            box.addView(row)
+            kategoriBody.addView(row)
         }
-        box.addView(dashedBtn("+ kategori baru") { editCategoryDialog(null, "") }
+        kategoriBody.addView(dashedBtn("+ kategori baru") { editCategoryDialog(null, "") }
             .apply { (layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(2), 0, dp(12)) })
 
         // ----- set-rows -----
@@ -1802,30 +1864,30 @@ class MainActivity : AppCompatActivity() {
         })
 
         // ----- IZIN --ALARM (anti-kill, tetap fungsional) -----
-        box.addView(secHead("izin --alarm", "anti-kill"))
+        val izinBody = collapsibleSection(box, "izin", "izin --alarm", "anti-kill")
         val nextAlarm = getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
             .getLong("next_alarm", 0L)
         val nextAlarmText = if (nextAlarm > System.currentTimeMillis())
             SimpleDateFormat("EEE, d MMM yyyy HH:mm", Locale("id", "ID")).format(Date(nextAlarm))
         else "Belum ada"
-        box.addView(label(
+        izinBody.addView(label(
             "Battery Unrestricted: ${batteryUnrestricted()}\n" +
                 "Exact Alarm: ${exactAlarmGranted()}\n" +
                 "FullScreen Intent: ${fullScreenGranted()}\n" +
                 "Alarm Berikutnya: $nextAlarmText",
             11f, palette.fg, false
         ))
-        box.addView(antiKillButton("[ Minta Izin Anti-Kill ]") { requestAntiKill() })
-        box.addView(antiKillButton("[ Test Alarm 5 Detik ]") { testAlarm5Detik() })
-        box.addView(label("// klik baris yang [ ] buat mengaktifkan", 10f, palette.fgMuted, false))
-        box.addView(permissionRow("alarm tepat waktu", exactAlarmGranted()) { requestExactAlarm() })
-        box.addView(permissionRow("notifikasi", notificationsGranted()) { requestNotifications() })
-        box.addView(permissionRow("layar penuh", fullScreenGranted()) { requestFullScreen() })
-        box.addView(permissionRow("baterai tanpa batas", batteryUnrestricted()) { requestBattery() })
-        box.addView(permissionRow("tampil di atas aplikasi lain", overlayGranted()) { requestOverlay() })
+        izinBody.addView(antiKillButton("[ Minta Izin Anti-Kill ]") { requestAntiKill() })
+        izinBody.addView(antiKillButton("[ Test Alarm 5 Detik ]") { testAlarm5Detik() })
+        izinBody.addView(label("// klik baris yang [ ] buat mengaktifkan", 10f, palette.fgMuted, false))
+        izinBody.addView(permissionRow("alarm tepat waktu", exactAlarmGranted()) { requestExactAlarm() })
+        izinBody.addView(permissionRow("notifikasi", notificationsGranted()) { requestNotifications() })
+        izinBody.addView(permissionRow("layar penuh", fullScreenGranted()) { requestFullScreen() })
+        izinBody.addView(permissionRow("baterai tanpa batas", batteryUnrestricted()) { requestBattery() })
+        izinBody.addView(permissionRow("tampil di atas aplikasi lain", overlayGranted()) { requestOverlay() })
 
         // ----- NOTIF --PEMBERITAHUAN -----
-        box.addView(secHead("notif --pemberitahuan", "android"))
+        val notifBody = collapsibleSection(box, "notif", "notif --pemberitahuan", "android")
         var notifDetail = prefs.getString("notif_detail", "show") ?: "show"
         var notifSticky = prefs.getBoolean("notif_sticky", true)
         var notifBtn1 = prefs.getString("notif_btn1", "Selesai") ?: "Selesai"
@@ -1939,7 +2001,7 @@ class MainActivity : AppCompatActivity() {
         notifActions.addView(action1); notifActions.addView(action2)
         notifCard.addView(notifActions)
         shade.addView(notifCard)
-        box.addView(shade)
+        notifBody.addView(shade)
 
         val notifBox = setBox()
         val stickySwitch = TextView(this).apply {
@@ -2038,11 +2100,11 @@ class MainActivity : AppCompatActivity() {
             toastInfo("Tombol 2 notif: $it")
         }
         notifBox.addView(nsHint("preview di atas langsung berubah ngikutin pilihan ini."))
-        box.addView(notifBox)
+        notifBody.addView(notifBox)
         renderNotifPreview()
 
         // ----- AKSI --GESER -----
-        box.addView(secHead("aksi --geser", "swipe"))
+        val aksiBody = collapsibleSection(box, "aksi", "aksi --geser", "swipe")
         val swipeBox = setBox()
         swipeBox.addView(nsHint(
             "geser task di daftar: setengah = tombol aksi muncul · geser penuh (>60%) " +
@@ -2098,10 +2160,10 @@ class MainActivity : AppCompatActivity() {
             }
             toastInfo("\$ aksi geser: setel ulang ke default")
         }.apply { (layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(8), 0, 0) })
-        box.addView(swipeBox)
+        aksiBody.addView(swipeBox)
 
         // ----- SUARA --PEMBERITAHUAN -----
-        box.addView(secHead("suara --pemberitahuan", "webaudio"))
+        val suaraBody = collapsibleSection(box, "suara", "suara --pemberitahuan", "webaudio")
         val soundBox = setBox()
         soundBox.addView(nsLabel("Pilih nada dering").apply { setPadding(0, 0, 0, dp(5)) })
         var soundSel = prefs.getString("sound_sel", "pop") ?: "pop"
@@ -2184,10 +2246,10 @@ class MainActivity : AppCompatActivity() {
                 "tap baris = pilih + dengar preview. nada terpilih dipakai pas alarm bunyi " +
                 "(tes alarm), berulang s/d SELESAI / snooze / dimatikan."
         ))
-        box.addView(soundBox)
+        suaraBody.addView(soundBox)
 
         // ----- WIDGET --STDOUT -----
-        box.addView(secHead("widget --stdout", null))
+        val widgetBody = collapsibleSection(box, "widget", "widget --stdout", null)
         val upcoming = tasks.filter { !it.isDone }.sortedBy { it.dateMillis }
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun widgetBox(dark: Boolean): LinearLayout = LinearLayout(this).apply {
@@ -2343,7 +2405,7 @@ class MainActivity : AppCompatActivity() {
             return w
         }
         grid.addView(gridRow(miniCalWidget(false), miniCalWidget(true)))
-        box.addView(grid)
+        widgetBody.addView(grid)
         box.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64))
         })
