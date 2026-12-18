@@ -216,14 +216,29 @@ class MainActivity : AppCompatActivity() {
     private fun renderTabs() {
         topTabs.removeAllViews()
         pages.forEach { p ->
+            val active = p == page
             val tv = TextView(this).apply {
                 text = "> $p"
-                setPadding(dp(5), dp(3), dp(11), dp(3))
+                setPadding(dp(5), dp(3), dp(5), dp(2))
+            }
+            TerminalTheme.styleText(tv, if (active) palette.accent else palette.fgMuted, 11.5f, active)
+            // Garis hijau di bawah teks tab aktif, seperti mockup.
+            val underline = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(2)
+                )
+                setBackgroundColor(if (active) palette.accent else android.graphics.Color.TRANSPARENT)
+            }
+            val tab = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, dp(6), 0) }
+                addView(tv)
+                addView(underline)
                 setOnClickListener { page = p; renderAll() }
             }
-            val active = p == page
-            TerminalTheme.styleText(tv, if (active) palette.accent else palette.fgMuted, 11.5f, active)
-            topTabs.addView(tv)
+            topTabs.addView(tab)
         }
     }
 
@@ -390,7 +405,8 @@ class MainActivity : AppCompatActivity() {
         entries.forEach { (code, count, name) ->
             val active = code == currentCat
             val tv = TextView(this).apply {
-                val head = "$code $count"
+                // 3 baris seperti mockup: EDU / 2 / BELAJAR
+                val head = "$code\n$count"
                 text = android.text.SpannableString("$head\n$name").apply {
                     setSpan(
                         android.text.style.RelativeSizeSpan(0.72f),
@@ -413,7 +429,7 @@ class MainActivity : AppCompatActivity() {
             row.addView(tv)
         }
         val cfg = TextView(this).apply {
-            text = "CFG ⚙\nKELOLA"
+            text = "CFG\n⚙\nKELOLA"
             setLineSpacing(0f, 0.9f)
             setPadding(dp(8), dp(5), dp(8), dp(5))
             setOnClickListener { page = "Profil"; renderAll() }

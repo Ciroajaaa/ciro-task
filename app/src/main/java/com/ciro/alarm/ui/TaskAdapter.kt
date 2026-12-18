@@ -185,14 +185,31 @@ class TaskAdapter(
         val dateStr = SimpleDateFormat("dd MMM", Locale("id", "ID")).format(Date(item.dateMillis))
         val timeStr = if (item.timeHour >= 0)
             String.format(Locale.getDefault(), " %02d:%02d", item.timeHour, item.timeMinute) else ""
+        val base = "${categoryName(item.categoryCode).lowercase()}  $dateStr$timeStr"
         val tags = StringBuilder()
-        if (item.constantReminder) tags.append("  [CONST]")
-        else if (item.reminderEnabled) tags.append(
-            if (item.reminderMinutes > 0) "  ⏰ ${item.reminderMinutes}m" else "  ⏰"
-        )
+        var reminderStart = -1
+        var reminderEnd = -1
+        if (item.constantReminder || item.reminderEnabled) {
+            reminderStart = base.length + tags.length
+            tags.append(
+                when {
+                    item.constantReminder -> "  [CONST]"
+                    item.reminderMinutes > 0 -> "  ⏰ ${item.reminderMinutes}m"
+                    else -> "  ⏰ tepat waktu"
+                }
+            )
+            reminderEnd = base.length + tags.length
+        }
         if (item.repeatUnit != RepeatUnit.NONE) tags.append("  ↻ ${repeatLabel(item)}")
         if (item.wontDo) tags.append("  [TIDAK DILAKUKAN]")
-        h.metaTv.text = "${categoryName(item.categoryCode).lowercase()}  $dateStr$timeStr$tags"
+        h.metaTv.text = android.text.SpannableString("$base$tags").apply {
+            // Tag pengingat (30m/5m/tepat waktu) oranye/amber seperti mockup.
+            if (reminderStart >= 0) setSpan(
+                android.text.style.ForegroundColorSpan(palette.amber),
+                reminderStart, reminderEnd,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
         TerminalTheme.styleText(h.metaTv, palette.fgMuted, 10f, false)
 
         if (item.notes.isNotBlank()) {
