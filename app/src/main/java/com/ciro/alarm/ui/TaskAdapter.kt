@@ -58,7 +58,7 @@ class DashedLineView(ctx: android.content.Context, private val vertical: Boolean
 /**
  * #tag di dalam kotak garis putus-putus amber seperti mockup, bukan cuma
  * tulisan. ReplacementSpan menggambar sendiri teks + kotaknya di dalam
- * baris meta, jadi urutan baris 2 (#tag, pin, ulangi, pengingat) tetap.
+ * baris meta (baris 2: #tag + pin).
  */
 class DashedTagSpan(
     ctx: android.content.Context,
@@ -191,6 +191,8 @@ class TaskAdapter(
         val editTv: TextView,
         val metaTv: TextView,
         val meta2Tv: TextView,
+        val repeatTv: TextView,
+        val reminderTv: TextView,
         val noteTv: TextView,
         val subsWrap: LinearLayout,
         val subsLine: DashedLineView,
@@ -267,6 +269,8 @@ class TaskAdapter(
         val titleTv = TextView(ctx)
         val metaTv = TextView(ctx).apply { setPadding(0, dp(ctx, 2), 0, 0) }
         val meta2Tv = TextView(ctx).apply { setPadding(0, dp(ctx, 2), 0, 0) }
+        val repeatTv = TextView(ctx).apply { setPadding(0, dp(ctx, 2), 0, 0) }
+        val reminderTv = TextView(ctx).apply { setPadding(0, dp(ctx, 2), 0, 0) }
         val noteTv = TextView(ctx).apply { setPadding(0, dp(ctx, 3), 0, 0) }
         val subsLine = DashedLineView(ctx, vertical = true)
         val subsBox = LinearLayout(ctx).apply {
@@ -282,7 +286,8 @@ class TaskAdapter(
         val main = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, wrap, 1f)
-            addView(titleTv); addView(metaTv); addView(meta2Tv); addView(noteTv); addView(subsWrap)
+            addView(titleTv); addView(metaTv); addView(meta2Tv)
+            addView(repeatTv); addView(reminderTv); addView(noteTv); addView(subsWrap)
         }
         val prioTv = TextView(ctx)
         val recurTv = TextView(ctx).apply { setPadding(0, dp(ctx, 4), 0, 0) }
@@ -306,7 +311,8 @@ class TaskAdapter(
         }
         return TaskVH(
             frame, card, leftActions, rightActions, checkTv, catTv, titleTv,
-            prioTv, recurTv, editTv, metaTv, meta2Tv, noteTv, subsWrap, subsLine, subsBox
+            prioTv, recurTv, editTv, metaTv, meta2Tv, repeatTv, reminderTv,
+            noteTv, subsWrap, subsLine, subsBox
         )
     }
 
@@ -379,9 +385,9 @@ class TaskAdapter(
         else "tanpa tanggal"
         val timeStr = if (item.dateMillis > 0 && item.timeHour >= 0)
             String.format(Locale.getDefault(), " %02d:%02d", item.timeHour, item.timeMinute) else ""
-        // Urutan kartu: baris 1 kategori + tanggal/jam; baris 2 #tag + pin
-        // lalu ulangi + pengingat; baris 3 catatan; baris 4 subtask
-        // (noteTv & subsWrap di bawah meta2Tv di layout main).
+        // Urutan kartu: 1 kategori + tanggal/jam; 2 #tag + pin;
+        // 3 ulangi; 4 pengingat; 5 catatan; 6 subtask.
+        // Baris kosong disembunyikan (GONE).
         h.metaTv.text = "${categoryName(item.categoryCode).lowercase()}  $dateStr$timeStr"
         TerminalTheme.styleText(h.metaTv, palette.fgMuted, 10.5f, false)
         val sb2 = SpannableStringBuilder()
@@ -404,21 +410,30 @@ class TaskAdapter(
             )
         }
         if (item.pinned) addTag("📌", palette.amber)
-        if (item.repeatUnit != RepeatUnit.NONE) addTag("↻ ${repeatLabel(item)}", palette.accent)
-        if (snoozed || item.constantReminder || item.reminderEnabled) addTag(
-            when {
+        if (item.wontDo) addTag("[SKIP · tidak dilakukan]", palette.accent)
+        h.meta2Tv.text = sb2
+        h.meta2Tv.visibility = if (sb2.isEmpty()) View.GONE else View.VISIBLE
+        TerminalTheme.styleText(h.meta2Tv, palette.fgMuted, 10.5f, false)
+
+        // Baris 3: jenis ulangi saja.
+        if (item.repeatUnit != RepeatUnit.NONE) {
+            h.repeatTv.text = "↻ ${repeatLabel(item)}"
+            h.repeatTv.visibility = View.VISIBLE
+            TerminalTheme.styleText(h.repeatTv, palette.accent, 10.5f, true)
+        } else h.repeatTv.visibility = View.GONE
+
+        // Baris 4: jenis pengingat saja.
+        if (snoozed || item.constantReminder || item.reminderEnabled) {
+            h.reminderTv.text = when {
                 snoozed -> "⏰ tunda hingga " +
                     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.snoozeUntilMillis))
                 item.constantReminder -> "[CONST]"
                 item.reminderMinutes > 0 -> "⏰ ${item.reminderMinutes}m"
                 else -> "⏰ tepat waktu"
-            },
-            palette.amber
-        )
-        if (item.wontDo) addTag("[SKIP · tidak dilakukan]", palette.accent)
-        h.meta2Tv.text = sb2
-        h.meta2Tv.visibility = if (sb2.isEmpty()) View.GONE else View.VISIBLE
-        TerminalTheme.styleText(h.meta2Tv, palette.fgMuted, 10.5f, false)
+            }
+            h.reminderTv.visibility = View.VISIBLE
+            TerminalTheme.styleText(h.reminderTv, palette.amber, 10.5f, true)
+        } else h.reminderTv.visibility = View.GONE
 
         if (item.notes.isNotBlank()) {
             val s = SpannableString("// ${item.notes}")
