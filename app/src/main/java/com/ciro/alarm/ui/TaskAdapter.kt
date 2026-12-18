@@ -190,10 +190,16 @@ class TaskAdapter(
         val tags = StringBuilder()
         var reminderStart = -1
         var reminderEnd = -1
-        if (item.constantReminder || item.reminderEnabled) {
+        // Ditunda lewat notif/layar alarm: label amber "tunda hingga
+        // HH:mm" menggantikan tag pengingat, seperti TickTick.
+        val snoozed = !item.isDone && item.snoozeUntilMillis > System.currentTimeMillis()
+        if (snoozed || item.constantReminder || item.reminderEnabled) {
             reminderStart = base.length + tags.length
             tags.append(
                 when {
+                    snoozed -> "  ⏰ tunda hingga " +
+                        SimpleDateFormat("HH:mm", Locale.getDefault())
+                            .format(Date(item.snoozeUntilMillis))
                     item.constantReminder -> "  [CONST]"
                     item.reminderMinutes > 0 -> "  ⏰ ${item.reminderMinutes}m"
                     else -> "  ⏰ tepat waktu"

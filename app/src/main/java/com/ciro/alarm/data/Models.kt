@@ -56,6 +56,7 @@ data class TaskItem(
     val wontDo: Boolean = false,
     val reminderMinutes: Int = -1, // -1 tidak ada, 0 tepat waktu, >0 menit sebelum
     val isDone: Boolean = false,
+    val snoozeUntilMillis: Long = 0L, // >0 & mendatang = alarm ditunda s/d waktu ini
     val completedAtMillis: Long = 0L,
     val createdAtMillis: Long = System.currentTimeMillis()
 ) {
@@ -88,6 +89,7 @@ data class TaskItem(
         put("wontDo", wontDo)
         put("reminderMinutes", reminderMinutes)
         put("isDone", isDone)
+        put("snoozeUntilMillis", snoozeUntilMillis)
         put("completedAtMillis", completedAtMillis)
         put("createdAtMillis", createdAtMillis)
     }
@@ -122,6 +124,7 @@ data class TaskItem(
                 wontDo = obj.optBoolean("wontDo", false),
                 reminderMinutes = obj.optInt("reminderMinutes", -1),
                 isDone = obj.optBoolean("isDone", false),
+                snoozeUntilMillis = obj.optLong("snoozeUntilMillis", 0L),
                 completedAtMillis = obj.optLong("completedAtMillis", 0L),
                 createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis())
             )

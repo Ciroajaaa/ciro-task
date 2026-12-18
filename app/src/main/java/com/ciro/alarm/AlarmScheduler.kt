@@ -60,15 +60,30 @@ object AlarmScheduler {
      * [include] untuk task yang baru disimpan (jaga-jaga belum terbaca repo).
      */
     fun rescheduleNearest(context: Context, excludeId: String? = null, include: TaskItem? = null) {
-        val tasks = TaskRepository(context).getTasks()
+        val repo = TaskRepository(context)
+        val now = System.currentTimeMillis()
+        // Bersihkan tunda yang sudah lewat / task-nya selesai: label
+        // "tunda hingga" hanya untuk snooze yang masih mendatang.
+        val stored = repo.getTasks()
+        val pruned = stored.map { t ->
+            if (t.snoozeUntilMillis in 1..now || (t.snoozeUntilMillis > 0 && (t.isDone || t.wontDo)))
+                t.copy(snoozeUntilMillis = 0L) else t
+        }
+        if (pruned != stored) repo.saveTasks(pruned)
+        val tasks = pruned
             .filter { it.id != excludeId }
             .toMutableList()
         if (include != null && include.id != excludeId) {
             tasks.removeAll { it.id == include.id }
             tasks.add(include)
         }
-        val next = tasks.mapNotNull { t -> triggerMillis(t)?.let { t to it } }
-            .minByOrNull { it.second }
+        // Snooze mendatang ikut jadi kandidat trigger, biar hitung ulang
+        // (mis. app dibuka) tidak menimpa alarm tunda yang sedang jalan.
+        val next = tasks.mapNotNull { t ->
+            val snooze = t.snoozeUntilMillis.takeIf { it > now && !t.isDone && !t.wontDo }
+            val trigger = listOfNotNull(triggerMillis(t, now), snooze).minOrNull()
+            trigger?.let { t to it }
+        }.minByOrNull { it.second }
         val nextAlarm = next?.second ?: 0L
         val nextTaskId = next?.first?.id
 
@@ -95,17 +110,37 @@ object AlarmScheduler {
         }
     }
 
-    /** Dipanggil setelah simpan/update task: hitung ulang yang terdekat. */
-    fun schedule(context: Context, task: TaskItem) =
-        rescheduleNearest(context, include = task)
+    /** Hapus label tunda task ini (selesai / dijadwal ulang / dihapus). */
+    fun clearSnooze(context: Context, taskId: String) {
+        val repo = TaskRepository(context)
+        val fresh = repo.getTasks().firstOrNull { it.id == taskId } ?: return
+        if (fresh.snoozeUntilMillis != 0L)
+            repo.upsertTask(fresh.copy(snoozeUntilMillis = 0L))
+    }
 
-    /** Dipanggil saat hapus/selesai/wont-do: hitung ulang tanpa task ini. */
-    fun cancel(context: Context, task: TaskItem) =
+    /** Dipanggil setelah simpan/update task: tunda lama gugur, hitung ulang. */
+    fun schedule(context: Context, task: TaskItem) {
+        clearSnooze(context, task.id)
+        rescheduleNearest(context, include = task.copy(snoozeUntilMillis = 0L))
+    }
+
+    /** Dipanggil saat hapus/selesai/wont-do: tunda gugur, hitung ulang tanpa task ini. */
+    fun cancel(context: Context, task: TaskItem) {
+        clearSnooze(context, task.id)
         rescheduleNearest(context, excludeId = task.id)
+    }
 
-    /** Snooze: next_alarm digeser N menit dari sekarang, pola sama. */
+    /**
+     * Snooze: next_alarm digeser N menit dari sekarang, pola sama.
+     * snoozeUntilMillis disimpan ke task (ambil versi segar dari repo
+     * biar tidak menimpa edit lain) supaya daftar bisa menampilkan
+     * label amber "tunda hingga HH:mm" seperti TickTick.
+     */
     fun snooze(context: Context, task: TaskItem, minutes: Int) {
         val nextAlarm = System.currentTimeMillis() + minutes * 60_000L
+        val repo = TaskRepository(context)
+        val fresh = repo.getTasks().firstOrNull { it.id == task.id } ?: task
+        repo.upsertTask(fresh.copy(snoozeUntilMillis = nextAlarm))
         context.getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
             .edit().putLong("next_alarm", nextAlarm)
             .putString(PREF_NEXT_TASK_ID, task.id).apply()
