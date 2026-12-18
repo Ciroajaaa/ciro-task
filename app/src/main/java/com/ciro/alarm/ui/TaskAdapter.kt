@@ -4,6 +4,7 @@ import android.graphics.Paint
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -277,16 +278,57 @@ class TaskAdapter(
     }
 
     private fun attachSwipe(h: TaskVH, item: TaskItem) {
-        var downX = 0f; var downY = 0f; var startTx = 0f; var dragging = false
+        var downX = 0f
+        var downY = 0f
+        var downTime = 0L
+        var startTx = 0f
+        var dragging = false
+        var verticalScroll = false
+        var movedBeyondSlop = false
+
+        fun restoreCardPosition() {
+            h.card.animate().cancel()
+            h.card.translationX = startTx
+            h.leftActions.visibility = if (startTx > 4) View.VISIBLE else View.INVISIBLE
+            h.rightActions.visibility = if (startTx < -4) View.VISIBLE else View.INVISIBLE
+        }
+
         h.card.setOnTouchListener { v, e ->
+            val touchSlop = ViewConfiguration.get(v.context).scaledTouchSlop.toFloat()
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    downX = e.rawX; downY = e.rawY; startTx = h.card.translationX; dragging = false
+                    downX = e.rawX
+                    downY = e.rawY
+                    downTime = e.eventTime
+                    startTx = h.card.translationX
+                    dragging = false
+                    verticalScroll = false
+                    movedBeyondSlop = false
+                    // Jangan tahan intercept di sini: RecyclerView harus bebas
+                    // mengambil alih begitu gerakan terbukti scroll vertikal.
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - downX; val dy = e.rawY - downY
-                    if (!dragging && abs(dx) > dp(v.context, 12) && abs(dx) > abs(dy)) {
+                    if (verticalScroll) {
+                        // Gesture ini sudah milik scroll daftar, bukan klik/swipe kartu.
+                        return@setOnTouchListener false
+                    }
+
+                    val dx = e.rawX - downX
+                    val dy = e.rawY - downY
+                    if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                        movedBeyondSlop = true
+                    }
+
+                    if (!dragging && abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                        verticalScroll = true
+                        restoreCardPosition()
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        return@setOnTouchListener false
+                    }
+
+                    if (!dragging && abs(dx) > touchSlop && abs(dx) > abs(dy)) {
                         dragging = true
                         v.parent?.requestDisallowInterceptTouchEvent(true)
                     }
@@ -298,13 +340,19 @@ class TaskAdapter(
                     }
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
+                    val dx = e.rawX - downX
+                    val dy = e.rawY - downY
+                    val cleanTap = !dragging && !verticalScroll && !movedBeyondSlop &&
+                        abs(dx) <= touchSlop && abs(dy) <= touchSlop &&
+                        e.eventTime - downTime <= ViewConfiguration.getLongPressTimeout()
                     val tx = h.card.translationX
                     val w = v.width.toFloat().coerceAtLeast(1f)
                     when {
-                        !dragging -> {
+                        cleanTap -> {
                             if (abs(startTx) > 4f) closeCard(h) else onEditClick(item)
                         }
+                        !dragging -> restoreCardPosition()
                         tx > w * 0.55f -> {
                             h.card.animate().translationX(w).setDuration(160)
                                 .withEndAction { onSwipeComplete(item) }.start()
@@ -320,6 +368,21 @@ class TaskAdapter(
                         else -> closeCard(h)
                     }
                     v.parent?.requestDisallowInterceptTouchEvent(false)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    // Parent mengambil alih untuk scroll (atau sistem membatalkan
+                    // gesture). Cancel bukan tap: jangan buka edit/aksi apa pun.
+                    if (!verticalScroll) restoreCardPosition()
+                    dragging = false
+                    verticalScroll = false
+                    movedBeyondSlop = false
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    true
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    // Jari kedua membatalkan kemungkinan tap bersih.
+                    movedBeyondSlop = true
                     true
                 }
                 else -> false
