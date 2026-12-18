@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private var page = "Tasks"
     private var currentCat = "ALL"
     private var searchQuery = ""
+    private var sortMode = "tanggal" // tanggal | prioritas | kategori
     private var calSelectedDay: Long = startOfDay(System.currentTimeMillis())
 
     // views halaman Tasks (dibuat ulang tiap renderPage)
@@ -297,13 +298,24 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(8), dp(1), dp(8), 0)
         }
 
+        // $ ~/tasks --all  [filter]  (kotak ikon corong di kanan, seperti mockup)
+        val pathRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val pathTv = TextView(this).apply {
             text = TerminalTheme.amberDollar("\$ ~/tasks --all", palette)
             setPadding(dp(8), dp(6), dp(8), dp(6))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         TerminalTheme.styleText(pathTv, palette.accent, 11.5f, true)
         TerminalTheme.applySharpBorder(pathTv, palette.surface, palette.border)
-        col.addView(pathTv)
+        val filterBtn = iconBtn(R.drawable.ic_filter, "Filter urutan") { showSortDialog() }
+        filterBtn.layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            .apply { setMargins(dp(6), 0, 0, 0) }
+        styleIconBtn(filterBtn)
+        pathRow.addView(pathTv); pathRow.addView(filterBtn)
+        col.addView(pathRow)
 
         chipRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -394,6 +406,25 @@ class MainActivity : AppCompatActivity() {
         return frame
     }
 
+    private fun showSortDialog() {
+        val options = listOf(
+            "tanggal" to "urut --tanggal",
+            "prioritas" to "urut --prioritas",
+            "kategori" to "urut --kategori"
+        )
+        val labels = options.map { (key, label) ->
+            (if (key == sortMode) "[x] " else "[ ] ") + label
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("\$ filter --urut")
+            .setItems(labels) { _, which ->
+                sortMode = options[which].first
+                refreshTaskRows()
+                toastInfo("urut: $sortMode")
+            }
+            .show()
+    }
+
     private fun renderChips() {
         val row = chipRow ?: return
         row.removeAllViews()
@@ -450,7 +481,15 @@ class MainActivity : AppCompatActivity() {
                 searchQuery.isEmpty() || it.title.contains(searchQuery, true) ||
                     it.notes.contains(searchQuery, true)
             }
-            .sortedWith(compareByDescending<TaskItem> { it.pinned }.thenBy { it.dateMillis })
+            .sortedWith(
+                when (sortMode) {
+                    "prioritas" -> compareByDescending<TaskItem> { it.pinned }
+                        .thenByDescending { it.priority }.thenBy { it.dateMillis }
+                    "kategori" -> compareByDescending<TaskItem> { it.pinned }
+                        .thenBy { it.categoryCode }.thenBy { it.dateMillis }
+                    else -> compareByDescending<TaskItem> { it.pinned }.thenBy { it.dateMillis }
+                }
+            )
         val today = all.filter { !it.isDone && it.dateMillis < todayEnd }
         val next = all.filter { !it.isDone && it.dateMillis >= todayEnd && it.dateMillis < next7End }
         val later = all.filter { !it.isDone && it.dateMillis >= next7End }
@@ -624,17 +663,12 @@ class MainActivity : AppCompatActivity() {
         TerminalTheme.styleText(search, palette.fg, 11.5f)
         search.setHintTextColor(palette.fgMuted)
         TerminalTheme.applySharpBorder(search, palette.surface, palette.border)
-        val filterBtn = TextView(this).apply {
-            text = "☰"
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(7), dp(12), dp(7))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(dp(8), 0, 0, 0) }
-            setOnClickListener { toastInfo("filter stats: ketik di grep untuk menyaring") }
+        val filterBtn = iconBtn(R.drawable.ic_filter, "Filter stats") {
+            toastInfo("filter stats: ketik di grep untuk menyaring")
         }
-        TerminalTheme.styleText(filterBtn, palette.fg, 13f, true)
-        TerminalTheme.applySharpBorder(filterBtn, palette.surface, palette.border)
+        filterBtn.layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+            .apply { setMargins(dp(8), 0, 0, 0) }
+        styleIconBtn(filterBtn)
         searchRow.addView(search); searchRow.addView(filterBtn)
         box.addView(searchRow)
         box.addView(contentCol)
