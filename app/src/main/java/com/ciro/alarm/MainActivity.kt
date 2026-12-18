@@ -875,321 +875,6 @@ class MainActivity : AppCompatActivity() {
         renderPage()
     }
 
-    private fun calModeSelector(): LinearLayout {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, dp(8)) }
-        }
-        listOf("bulan" to "[grid] Bulan", "harian" to "[blok] Harian", "daftar" to "[list] Daftar")
-            .forEachIndexed { i, (mode, lbl) ->
-                val active = calMode == mode
-                row.addView(TextView(this).apply {
-                    text = lbl
-                    gravity = Gravity.CENTER
-                    setPadding(dp(4), dp(6), dp(4), dp(6))
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                        .apply { setMargins(0, 0, if (i == 2) 0 else dp(4), 0) }
-                    TerminalTheme.styleText(this, if (active) palette.accent else palette.fgMuted, 11f, active)
-                    TerminalTheme.applySharpBorder(
-                        this, if (active) palette.surfaceAlt else palette.surface,
-                        if (active) palette.accent else palette.border, dp(1)
-                    )
-                    setOnClickListener {
-                        calMode = mode
-                        settingsPrefs().edit().putString("cal_mode", mode).apply()
-                        renderPage()
-                    }
-                })
-            }
-        return row
-    }
-
-    /** Mode Bulan: grid kotak-kotak, label task kecil warna kategori per tanggal. */
-    private fun calMonthGrid(): LinearLayout {
-        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("MIN", "SEN", "SEL", "RAB", "KAM", "JUM", "SAB").forEachIndexed { i, d ->
-            head.addView(TextView(this).apply {
-                text = d; gravity = Gravity.CENTER
-                letterSpacing = 0.06f
-                setPadding(0, dp(2), 0, dp(2))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    .apply { setMargins(0, 0, if (i == 6) 0 else dp(3), 0) }
-                TerminalTheme.styleText(this, palette.amber, 9.5f, true)
-            })
-        }
-        wrap.addView(head)
-
-        val cursor = Calendar.getInstance().apply { timeInMillis = calCursorDay }
-        val cursorMonth = cursor.get(Calendar.MONTH)
-        val first = Calendar.getInstance().apply {
-            timeInMillis = calCursorDay
-            set(Calendar.DAY_OF_MONTH, 1)
-        }
-        val startDow = first.get(Calendar.DAY_OF_WEEK) - 1
-        val daysInMonth = first.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val totalCells = ((startDow + daysInMonth + 6) / 7) * 7
-        val today = startOfDay(System.currentTimeMillis())
-        val tasksByDay = repo.getTasks().filter { it.dateMillis > 0 }
-            .sortedWith(compareBy({ it.isDone }, { it.timeHour * 60 + it.timeMinute }))
-            .groupBy { startOfDay(it.dateMillis) }
-
-        var idx = 0
-        while (idx < totalCells) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, dp(3), 0, 0) }
-            }
-            for (col in 0 until 7) {
-                val cellCal = Calendar.getInstance().apply {
-                    timeInMillis = first.timeInMillis
-                    add(Calendar.DAY_OF_YEAR, idx - startDow)
-                }
-                idx++
-                val cellDay = startOfDay(cellCal.timeInMillis)
-                val dim = cellCal.get(Calendar.MONTH) != cursorMonth
-                val selected = cellDay == calSelectedDay
-                val dayTasks = tasksByDay[cellDay] ?: emptyList()
-                val cell = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    minimumHeight = dp(66)
-                    setPadding(dp(2), dp(2), dp(2), dp(2))
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                        .apply { setMargins(0, 0, if (col == 6) 0 else dp(3), 0) }
-                    alpha = if (dim && !selected) 0.45f else 1f
-                    setOnClickListener {
-                        calSelectedDay = cellDay
-                        calCursorDay = cellDay
-                        renderPage()
-                    }
-                    TerminalTheme.applySharpBorder(
-                        this, palette.surface,
-                        if (selected) palette.accent else palette.border,
-                        if (selected) dp(2) else dp(1)
-                    )
-                }
-                cell.addView(TextView(this).apply {
-                    text = cellCal.get(Calendar.DAY_OF_MONTH).toString()
-                    gravity = Gravity.CENTER
-                    setPadding(dp(3), dp(1), dp(3), dp(1))
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { gravity = Gravity.CENTER_HORIZONTAL }
-                    val isToday = cellDay == today
-                    TerminalTheme.styleText(
-                        this,
-                        if (isToday) palette.onAccent else palette.fg,
-                        11f, isToday || selected
-                    )
-                    if (isToday) TerminalTheme.applySharpBorder(this, palette.accent, palette.accent, dp(1))
-                })
-                dayTasks.take(3).forEach { t ->
-                    cell.addView(TextView(this).apply {
-                        text = t.title
-                        maxLines = 1
-                        ellipsize = android.text.TextUtils.TruncateAt.END
-                        setPadding(dp(2), dp(1), dp(2), dp(1))
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { setMargins(0, dp(2), 0, 0) }
-                        if (t.isDone) paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
-                        TerminalTheme.styleText(
-                            this, if (t.isDone) palette.fgMuted else palette.fg, 7.5f, false
-                        )
-                        TerminalTheme.applySharpBorder(
-                            this, mixColor(palette.surface, catColor(t.categoryCode), 0.35f),
-                            catColor(t.categoryCode), dp(1)
-                        )
-                    })
-                }
-                if (dayTasks.size > 3) cell.addView(TextView(this).apply {
-                    text = "+${dayTasks.size - 3} lagi"
-                    setPadding(dp(2), dp(1), 0, 0)
-                    TerminalTheme.styleText(this, palette.fgMuted, 7.5f, true)
-                })
-                row.addView(cell)
-            }
-            wrap.addView(row)
-        }
-        return wrap
-    }
-
-    /** Daftar task tanggal terpilih (mode Bulan & Daftar): jam amber + kartu [ ]. */
-    private fun calDayTimeline(): LinearLayout {
-        val idLocale = Locale("id", "ID")
-        val timeline = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, dp(12), 0, 0) }
-        }
-        val dayTasks = repo.getTasks()
-            .filter { it.dateMillis > 0 && startOfDay(it.dateMillis) == calSelectedDay }
-            .sortedBy { it.timeHour * 60 + it.timeMinute }
-        if (dayTasks.isEmpty()) timeline.addView(emptyNote("0 tasks di tanggal ini. idle."))
-        dayTasks.forEach { t ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 0, dp(5)) }
-            }
-            row.addView(TextView(this).apply {
-                text = if (t.timeHour >= 0)
-                    String.format(Locale.getDefault(), "%02d:%02d", t.timeHour, t.timeMinute)
-                else "--:--"
-                setPadding(0, dp(7), 0, 0)
-                layoutParams = LinearLayout.LayoutParams(dp(42), ViewGroup.LayoutParams.WRAP_CONTENT)
-                    .apply { setMargins(0, 0, dp(8), 0) }
-                TerminalTheme.styleText(this, palette.amber, 11f, true)
-            })
-            val meta = categoryNameOf(t.categoryCode).lowercase() + "  " +
-                SimpleDateFormat("d MMM HH:mm", idLocale).format(Date(t.dateMillis))
-            row.addView(mockupTaskCard(
-                t, meta, null, null, strikeDone = true,
-                onToggleDone = { task -> toggleTaskDone(task) }
-            ).apply {
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            timeline.addView(row)
-        }
-        return timeline
-    }
-
-    /** Mode Harian: blok waktu 24 jam, posisi dari jam mulai + durasi. */
-    private fun calDayView(): LinearLayout {
-        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val dayTasks = repo.getTasks()
-            .filter { it.dateMillis > 0 && startOfDay(it.dateMillis) == calSelectedDay }
-            .sortedBy { it.timeHour * 60 + it.timeMinute }
-        val noTime = dayTasks.filter { it.timeHour < 0 }
-        if (noTime.isNotEmpty()) {
-            wrap.addView(label("--TANPA JAM", 10f))
-            noTime.forEach { t ->
-                wrap.addView(mockupTaskCard(
-                    t, categoryNameOf(t.categoryCode).lowercase(), null, null,
-                    strikeDone = true, onToggleDone = { task -> toggleTaskDone(task) }
-                ).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { setMargins(0, 0, 0, dp(5)) }
-                })
-            }
-        }
-        val hourH = 36
-        val canvas = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(hourH * 24)
-            ).apply { setMargins(0, dp(6), 0, 0) }
-            TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
-        }
-        for (h in 0 until 24) {
-            canvas.addView(TextView(this).apply {
-                text = String.format(Locale.getDefault(), "%02d", h)
-                gravity = Gravity.CENTER
-                layoutParams = FrameLayout.LayoutParams(dp(34), dp(hourH)).apply {
-                    topMargin = dp(h * hourH)
-                }
-                TerminalTheme.styleText(this, palette.fgMuted, 9.5f, false)
-            })
-            canvas.addView(View(this).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(1)
-                ).apply { topMargin = dp(h * hourH); leftMargin = dp(36) }
-                setBackgroundColor(palette.border)
-            })
-        }
-        // Lane sederhana buat blok yang tumpang tindih.
-        val timed = dayTasks.filter { it.timeHour >= 0 }
-        val laneEnds = mutableListOf<Int>()
-        val lanes = timed.map { t ->
-            val start = t.timeHour * 60 + t.timeMinute.coerceAtLeast(0)
-            val end = start + t.durationMinutes.coerceAtLeast(30)
-            var lane = laneEnds.indexOfFirst { it <= start }
-            if (lane < 0) { laneEnds.add(end); lane = laneEnds.lastIndex }
-            else laneEnds[lane] = end
-            lane
-        }
-        val maxLane = (lanes.maxOrNull() ?: 0)
-        timed.forEachIndexed { i, t ->
-            val start = t.timeHour * 60 + t.timeMinute.coerceAtLeast(0)
-            val dur = if (t.durationMinutes > 0) t.durationMinutes else 60
-            val end = start + dur
-            val block = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(dp(4), dp(2), dp(4), dp(2))
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    dp((dur * hourH / 60).coerceAtLeast(26))
-                ).apply {
-                    topMargin = dp(start * hourH / 60)
-                    leftMargin = dp(38 + lanes[i] * 26)
-                    rightMargin = dp(4 + (maxLane - lanes[i]) * 26)
-                }
-                TerminalTheme.applySharpBorder(
-                    this, mixColor(palette.surface, catColor(t.categoryCode), 0.35f),
-                    catColor(t.categoryCode), dp(1)
-                )
-                setOnClickListener {
-                    startActivity(
-                        Intent(this@MainActivity, TaskFormActivity::class.java)
-                            .putExtra("task_id", t.id)
-                    )
-                }
-            }
-            block.addView(TextView(this).apply {
-                text = if (t.isDone) "[x]" else "[ ]"
-                gravity = Gravity.CENTER
-                minWidth = dp(26); minHeight = dp(26)
-                TerminalTheme.styleText(this, if (t.isDone) palette.amber else palette.accent, 11f, true)
-                setOnClickListener { toggleTaskDone(t) }
-            })
-            val texts = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            texts.addView(TextView(this).apply {
-                text = t.title
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                if (t.isDone) paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
-                TerminalTheme.styleText(this, if (t.isDone) palette.fgMuted else palette.fg, 10.5f, true)
-            })
-            texts.addView(TextView(this).apply {
-                text = String.format(
-                    Locale.getDefault(), "%02d:%02d-%02d:%02d",
-                    start / 60, start % 60, (end / 60) % 24, end % 60
-                )
-                TerminalTheme.styleText(this, palette.fgMuted, 9f, false)
-            })
-            block.addView(texts)
-            canvas.addView(block)
-        }
-        if (calSelectedDay == startOfDay(System.currentTimeMillis())) {
-            val now = Calendar.getInstance()
-            val nowMin = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-            canvas.addView(View(this).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(2)
-                ).apply { topMargin = dp(nowMin * hourH / 60); leftMargin = dp(36) }
-                setBackgroundColor(palette.danger)
-            })
-            canvas.addView(TextView(this).apply {
-                text = "now"
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(nowMin * hourH / 60 - 11); leftMargin = dp(38) }
-                TerminalTheme.styleText(this, palette.danger, 8.5f, true)
-            })
-        }
-        wrap.addView(canvas)
-        return wrap
-    }
-
     // ---------- MATRIKS EISENHOWER ----------
     private fun quadrantOf(t: TaskItem): Int {
         if (t.quadrant in 1..4) return t.quadrant
@@ -1344,17 +1029,18 @@ class MainActivity : AppCompatActivity() {
         return frame
     }
 
-    // ---------- KALENDER ----------
+    // ---------- KALENDER (sesuai mockup) ----------
+
     private fun kalenderPage(): View {
         val frame = FrameLayout(this)
         val box = pageBox()
         val idLocale = Locale("id", "ID")
 
-        // $ cal 18 Desember 2026   [<] [>]
+        // 18 Desember 2026  [‹] [›]
         box.addView(topBar(
-            "\$ cal " + SimpleDateFormat("d MMMM yyyy", idLocale).format(Date(calSelectedDay)),
+            SimpleDateFormat("d MMMM yyyy", idLocale).format(Date(calSelectedDay)),
             listOf(
-                topBarTextBtn("<") {
+                topBarTextBtn("‹") {
                     if (calMode == "harian") {
                         calSelectedDay -= 86_400_000L; calCursorDay = calSelectedDay
                     } else calCursorDay = Calendar.getInstance().apply {
@@ -1362,7 +1048,7 @@ class MainActivity : AppCompatActivity() {
                     }.timeInMillis
                     renderPage()
                 },
-                topBarTextBtn(">") {
+                topBarTextBtn("›") {
                     if (calMode == "harian") {
                         calSelectedDay += 86_400_000L; calCursorDay = calSelectedDay
                     } else calCursorDay = Calendar.getInstance().apply {
@@ -1374,35 +1060,119 @@ class MainActivity : AppCompatActivity() {
         ))
 
         box.addView(calModeSelector())
-        if (calMode == "bulan") {
-            box.addView(calMonthGrid())
-            box.addView(calDayTimeline())
-        } else if (calMode == "harian") {
-            box.addView(calDayView())
-        } else {
-        // Kepala hari MIN..SAB amber (mode Daftar, tampilan lama)
+
+        when (calMode) {
+            "bulan" -> { box.addView(calMonthGrid()); box.addView(calDayTimeline()) }
+            "harian" -> box.addView(calDayView())
+            else -> box.addView(calDayList())
+        }
+
+        box.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64))
+        })
+        frame.addView(scrollPage(box))
+        frame.addView(addFabButton())
+        return frame
+    }
+
+    /** [grid] Bulan · [blok] Harian · [list] Daftar — tag amber, aktif border accent bg gelap. */
+    private fun calModeSelector(): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(2), 0, dp(8)) }
+        }
+        listOf(
+            Triple("bulan", "[grid]", "Bulan"),
+            Triple("harian", "[blok]", "Harian"),
+            Triple("daftar", "[list]", "Daftar")
+        ).forEachIndexed { i, (mode, tag, lbl) ->
+            val on = calMode == mode
+            row.addView(TextView(this).apply {
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setPadding(dp(6), dp(6), dp(6), dp(6))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { if (i > 0) leftMargin = dp(5) }
+                val s = SpannableString("$tag $lbl")
+                s.setSpan(ForegroundColorSpan(palette.amber), 0, tag.length, 0)
+                text = s
+                TerminalTheme.styleText(this, if (on) palette.accent else palette.fgMuted, 10.5f, on)
+                TerminalTheme.applySharpBorder(
+                    this, palette.surface, if (on) palette.accent else palette.border, dp(1)
+                )
+                setOnClickListener {
+                    calMode = mode
+                    settingsPrefs().edit().putString("cal_mode", mode).apply()
+                    renderPage()
+                }
+            })
+        }
+        return row
+    }
+
+    /** Kepala seksi "task --18 Des" + badge jumlah amber + garis dashed. */
+    private fun calHead(title: String, count: Int): View {
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(1), dp(12), 0, dp(5))
+        }
+        head.addView(TextView(this).apply {
+            text = title
+            letterSpacing = 0.05f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            TerminalTheme.styleText(this, palette.accent, 12f, true)
+        })
+        head.addView(TextView(this).apply {
+            text = count.toString()
+            gravity = Gravity.CENTER
+            minWidth = dp(24)
+            setPadding(dp(6), dp(1), dp(6), dp(1))
+            TerminalTheme.styleText(this, palette.amber, 10.5f, true)
+            TerminalTheme.applySharpBorder(this, palette.surface, palette.amber, dp(1))
+        })
+        wrap.addView(head)
+        wrap.addView(dashedLine(palette.border))
+        return wrap
+    }
+
+    /** Grid bulan: SEN..MIN amber, star amber, terpilih bg accent teks gelap. */
+    private fun calMonthGrid(): View {
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val idLocale = Locale("id", "ID")
+        val cursor = Calendar.getInstance().apply { timeInMillis = calCursorDay }
+        val cursorMonth = cursor.get(Calendar.MONTH)
+
+        wrap.addView(TextView(this).apply {
+            text = SimpleDateFormat("MMMM yyyy", idLocale).format(Date(calCursorDay))
+            setPadding(dp(1), 0, 0, dp(5))
+            TerminalTheme.styleText(this, palette.accent, 11.5f, true)
+        })
+
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("MIN", "SEN", "SEL", "RAB", "KAM", "JUM", "SAB").forEachIndexed { i, d ->
+        listOf("SEN", "SEL", "RAB", "KAM", "JUM", "SAB", "MIN").forEachIndexed { i, d ->
             head.addView(TextView(this).apply {
                 text = d; gravity = Gravity.CENTER
                 letterSpacing = 0.06f
-                setPadding(0, dp(2), 0, dp(2))
+                setPadding(0, dp(2), 0, dp(4))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     .apply { setMargins(0, 0, if (i == 6) 0 else dp(3), 0) }
                 TerminalTheme.styleText(this, palette.amber, 9.5f, true)
             })
         }
-        box.addView(head)
+        wrap.addView(head)
 
-        val cursor = Calendar.getInstance().apply { timeInMillis = calCursorDay }
-        val cursorMonth = cursor.get(Calendar.MONTH)
         val first = Calendar.getInstance().apply {
             timeInMillis = calCursorDay
             set(Calendar.DAY_OF_MONTH, 1)
         }
-        val startDow = first.get(Calendar.DAY_OF_WEEK) - 1 // Minggu=0
+        val lead = (first.get(Calendar.DAY_OF_WEEK) + 5) % 7 // Senin = kolom 0
         val daysInMonth = first.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val totalCells = ((startDow + daysInMonth + 6) / 7) * 7
+        val totalCells = ((lead + daysInMonth + 6) / 7) * 7
+
         // Tanpa tanggal (dateMillis <= 0) tidak masuk hitungan kalender.
         val taskCountByDay = repo.getTasks().filter { it.dateMillis > 0 }
             .groupingBy { startOfDay(it.dateMillis) }.eachCount()
@@ -1418,61 +1188,239 @@ class MainActivity : AppCompatActivity() {
             for (col in 0 until 7) {
                 val cellCal = Calendar.getInstance().apply {
                     timeInMillis = first.timeInMillis
-                    add(Calendar.DAY_OF_YEAR, idx - startDow)
+                    add(Calendar.DAY_OF_YEAR, idx - lead)
                 }
                 idx++
                 val cellDay = startOfDay(cellCal.timeInMillis)
                 val dim = cellCal.get(Calendar.MONTH) != cursorMonth
                 val selected = cellDay == calSelectedDay
                 val stars = (taskCountByDay[cellDay] ?: 0).coerceAtMost(3)
+
                 val cell = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
-                    minimumHeight = dp(36)
-                    setPadding(dp(1), dp(3), dp(1), dp(3))
+                    minimumHeight = dp(40)
+                    setPadding(dp(1), dp(4), dp(1), dp(3))
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                         .apply { setMargins(0, 0, if (col == 6) 0 else dp(3), 0) }
-                    alpha = if (dim && !selected) 0.35f else 1f
-                    setOnClickListener {
-                        calSelectedDay = cellDay
-                        calCursorDay = cellDay
-                        renderPage()
-                    }
+                    alpha = if (dim && !selected) 0.4f else 1f
                     TerminalTheme.applySharpBorder(
                         this,
                         if (selected) palette.accent else palette.surface,
                         if (selected) palette.accent else palette.border,
                         dp(1)
                     )
+                    setOnClickListener {
+                        calSelectedDay = cellDay
+                        calCursorDay = cellDay
+                        renderPage()
+                    }
                 }
                 cell.addView(TextView(this).apply {
                     text = cellCal.get(Calendar.DAY_OF_MONTH).toString()
                     gravity = Gravity.CENTER
                     TerminalTheme.styleText(
-                        this, if (selected) palette.onAccent else palette.fg, 12f, selected
+                        this,
+                        if (selected) palette.onAccent else if (dim) palette.fgMuted else palette.fg,
+                        12f, selected
                     )
                 })
                 cell.addView(TextView(this).apply {
                     text = if (stars > 0) List(stars) { "*" }.joinToString(" ") else " "
                     gravity = Gravity.CENTER
                     minHeight = dp(10)
+                    // Mockup: star amber, di sel terpilih ikut gelap biar kebaca.
                     TerminalTheme.styleText(
-                        this, if (selected) palette.onAccent else palette.fgMuted, 8.5f, true
+                        this, if (selected) palette.onAccent else palette.amber, 8.5f, true
                     )
                 })
                 row.addView(cell)
             }
-            box.addView(row)
+            wrap.addView(row)
+        }
+        return wrap
+    }
+
+    /** Baris task: [x] toggle langsung, jam amber, chip kategori, judul coret kalau selesai. */
+    private fun calTaskRow(t: TaskItem): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(5)) }
+            TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
+            setOnClickListener {
+                startActivity(
+                    Intent(this@MainActivity, TaskFormActivity::class.java)
+                        .putExtra("task_id", t.id)
+                )
+            }
+        }
+        row.addView(TextView(this).apply {
+            text = if (t.isDone) "[x]" else "[ ]"
+            setPadding(0, 0, dp(7), 0)
+            isClickable = true
+            TerminalTheme.styleText(this, if (t.isDone) palette.accent else palette.amber, 11f, true)
+            setOnClickListener {
+                val updated = t.copy(
+                    isDone = !t.isDone,
+                    completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
+                )
+                repo.upsertTask(updated)
+                if (updated.isDone) AlarmScheduler.cancel(this@MainActivity, updated)
+                else AlarmScheduler.schedule(this@MainActivity, updated)
+                toastInfo(if (updated.isDone) "[x] ${t.title} selesai" else "[ ] ${t.title} aktif lagi")
+                renderPage()
+            }
+        })
+        row.addView(TextView(this).apply {
+            text = if (t.timeHour >= 0)
+                String.format(Locale.getDefault(), "%02d:%02d", t.timeHour, t.timeMinute)
+            else "--:--"
+            minWidth = dp(40)
+            setPadding(0, 0, dp(7), 0)
+            TerminalTheme.styleText(this, if (t.timeHour >= 0) palette.amber else palette.fgMuted, 10.5f, true)
+        })
+        row.addView(catChip(t.categoryCode).apply {
+            (layoutParams as LinearLayout.LayoutParams).setMargins(0, 0, dp(7), 0)
+        })
+        row.addView(TextView(this).apply {
+            text = t.title
+            maxLines = 2
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            TerminalTheme.styleText(this, if (t.isDone) palette.fgMuted else palette.fg, 11.5f, false)
+            if (t.isDone) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+        })
+        if (t.priority > 0) row.addView(TextView(this).apply {
+            text = when (t.priority) { 1 -> "«"; 2 -> "»"; else -> "≫" }
+            setPadding(dp(6), 0, 0, 0)
+            TerminalTheme.styleText(this, palette.amber, 11f, true)
+        })
+        return row
+    }
+
+    /** Bawah grid bulan: task --18 Des [n] + label hari + daftar task hari terpilih. */
+    private fun calDayTimeline(): View {
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val idLocale = Locale("id", "ID")
+        val dayTasks = repo.getTasks()
+            .filter { it.dateMillis > 0 && startOfDay(it.dateMillis) == calSelectedDay }
+            .sortedWith(compareBy({ it.timeHour < 0 }, { it.timeHour }, { it.timeMinute }))
+
+        wrap.addView(calHead(
+            "task --" + SimpleDateFormat("d MMM", idLocale).format(Date(calSelectedDay)),
+            dayTasks.size
+        ))
+
+        val dayLabel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(7), 0, dp(5))
+        }
+        dayLabel.addView(TextView(this).apply {
+            text = SimpleDateFormat("EEE, d MMMM yyyy", idLocale).format(Date(calSelectedDay))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            TerminalTheme.styleText(this, palette.fg, 11.5f, true)
+        })
+        dayLabel.addView(TextView(this).apply {
+            text = "${dayTasks.size} task"
+            TerminalTheme.styleText(this, palette.fgMuted, 10.5f, false)
+        })
+        wrap.addView(dayLabel)
+
+        if (dayTasks.isEmpty()) wrap.addView(nsHint("0 task. idle. tap [+] buat nambah task di hari ini."))
+        else dayTasks.forEach { wrap.addView(calTaskRow(it)) }
+        return wrap
+    }
+
+    /** Mode Harian [blok]: agenda per jam 00-23, jam sekarang amber, slot kosong garis dashed. */
+    private fun calDayView(): View {
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val idLocale = Locale("id", "ID")
+        val dayTasks = repo.getTasks()
+            .filter { it.dateMillis > 0 && startOfDay(it.dateMillis) == calSelectedDay }
+        val byHour = dayTasks.filter { it.timeHour >= 0 }.groupBy { it.timeHour }
+        val noTime = dayTasks.filter { it.timeHour < 0 }
+        val today = startOfDay(System.currentTimeMillis())
+        val nowHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+
+        wrap.addView(calHead(
+            "task --" + SimpleDateFormat("d MMM", idLocale).format(Date(calSelectedDay)),
+            dayTasks.size
+        ))
+        wrap.addView(TextView(this).apply {
+            text = SimpleDateFormat("EEE, d MMMM yyyy", idLocale).format(Date(calSelectedDay))
+            setPadding(dp(1), dp(7), 0, dp(4))
+            TerminalTheme.styleText(this, palette.fg, 11.5f, true)
+        })
+        if (dayTasks.isEmpty()) wrap.addView(nsHint("0 task. idle. tap [+] buat nambah task di hari ini."))
+
+        if (noTime.isNotEmpty()) {
+            wrap.addView(nsLabel("Tanpa Jam"))
+            noTime.sortedBy { it.title }.forEach { wrap.addView(calTaskRow(it)) }
         }
 
-        box.addView(calDayTimeline())
+        for (h in 0..23) {
+            val isNow = calSelectedDay == today && h == nowHour
+            val hourRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, dp(3), 0, 0) }
+            }
+            hourRow.addView(TextView(this).apply {
+                text = (if (isNow) ">" else "") + String.format(Locale.getDefault(), "%02d:00", h)
+                minWidth = dp(48)
+                setPadding(0, dp(4), dp(7), 0)
+                TerminalTheme.styleText(this, if (isNow) palette.amber else palette.fgMuted, 9.5f, isNow)
+            })
+            val slot = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val tasks = byHour[h].orEmpty().sortedBy { it.timeMinute }
+            if (tasks.isEmpty()) {
+                slot.addView(dashedLine(if (isNow) palette.amber else palette.border).apply {
+                    (layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(10), 0, dp(6))
+                })
+            } else tasks.forEach { slot.addView(calTaskRow(it)) }
+            hourRow.addView(slot)
+            wrap.addView(hourRow)
         }
-        box.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64))
-        })
-        frame.addView(scrollPage(box))
-        frame.addView(addFabButton())
-        return frame
+        return wrap
+    }
+
+    /** Mode Daftar [list]: agenda semua task dikelompokkan per tanggal + tanpa tanggal. */
+    private fun calDayList(): View {
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val idLocale = Locale("id", "ID")
+        val tasks = repo.getTasks()
+        val dated = tasks.filter { it.dateMillis > 0 }
+            .sortedWith(compareBy(
+                { startOfDay(it.dateMillis) }, { it.timeHour < 0 }, { it.timeHour }, { it.timeMinute }
+            ))
+        val undated = tasks.filter { it.dateMillis <= 0 }
+
+        wrap.addView(calHead("task --agenda", dated.size + undated.size))
+        if (dated.isEmpty() && undated.isEmpty()) {
+            wrap.addView(nsHint("0 task. idle. tap [+] buat task pertama."))
+            return wrap
+        }
+        dated.groupBy { startOfDay(it.dateMillis) }.forEach { (day, list) ->
+            wrap.addView(TextView(this).apply {
+                text = SimpleDateFormat("EEE, d MMM yyyy", idLocale).format(Date(day))
+                setPadding(dp(1), dp(9), 0, dp(4))
+                TerminalTheme.styleText(this, palette.accent, 10.5f, true)
+            })
+            list.forEach { wrap.addView(calTaskRow(it)) }
+        }
+        if (undated.isNotEmpty()) {
+            wrap.addView(nsLabel("Tanpa Tanggal"))
+            undated.forEach { wrap.addView(calTaskRow(it)) }
+        }
+        return wrap
     }
 
     // ---------- STATS ----------
