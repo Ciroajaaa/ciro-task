@@ -1182,7 +1182,7 @@ class MainActivity : AppCompatActivity() {
                 text = "now"
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(nowMin * hourH / 60); leftMargin = dp(38) }
+                ).apply { topMargin = dp(nowMin * hourH / 60 - 11); leftMargin = dp(38) }
                 TerminalTheme.styleText(this, palette.danger, 8.5f, true)
             })
         }
