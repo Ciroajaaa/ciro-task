@@ -2,6 +2,7 @@ package com.ciro.alarm.ui
 
 import android.app.TimePickerDialog
 import android.content.Context
+import android.graphics.Paint
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -87,8 +88,10 @@ class TaskFormActivity : AppCompatActivity() {
     private val repeatDays = mutableSetOf<Int>()
     private val subtasks = mutableListOf<SubTask>()
     private var priority = 0
-    private var reminderMinutes = -1
-    private var reminderOn = false
+    // Task baru: default pengingat Tepat waktu (0) dan alarm aktif,
+    // biar tidak lupa bunyi. Edit task lama tetap pakai nilai tersimpan.
+    private var reminderMinutes = 0
+    private var reminderOn = true
     private var constantOn = false
     // mode ulangi tampilan: tidak/harian/mingguan/bulanan/tahunan/kerja/kustom
     private var repeatMode = "tidak"
@@ -462,12 +465,9 @@ class TaskFormActivity : AppCompatActivity() {
             remChips.add(v to c)
             remFlow.addView(c)
         }
-        fun refreshRem() = remChips.forEach { (v, c) -> styleChip(c, v == reminderMinutes, 10.5f) }
-        remChips.forEach { (v, c) -> c.setOnClickListener { reminderMinutes = v; refreshRem() } }
-        refreshRem()
-        jadwalBox.addView(remFlow)
-
-        fun toggleRow(text: String, get: () -> Boolean, set: (Boolean) -> Unit): TextView {
+        fun toggleRow(
+            text: String, get: () -> Boolean, set: (Boolean) -> Unit
+        ): Pair<TextView, () -> Unit> {
             val tv = TextView(this).apply {
                 includeFontPadding = false
                 setPadding(0, dp(7), 0, dp(2))
@@ -479,10 +479,28 @@ class TaskFormActivity : AppCompatActivity() {
             }
             tv.setOnClickListener { set(!get()); refresh() }
             refresh()
-            return tv
+            return tv to ::refresh
         }
-        jadwalBox.addView(toggleRow("Aktifkan pengingat / alarm", { reminderOn }, { reminderOn = it }))
-        jadwalBox.addView(toggleRow("Pengingat konstan (gratis, bunyi terus)", { constantOn }, { constantOn = it }))
+        val reminderToggle = toggleRow(
+            "Aktifkan pengingat / alarm", { reminderOn }, { reminderOn = it }
+        )
+        fun refreshRem() = remChips.forEach { (v, c) -> styleChip(c, v == reminderMinutes, 10.5f) }
+        remChips.forEach { (v, c) ->
+            c.setOnClickListener {
+                reminderMinutes = v
+                // Chip dan toggle selalu sinkron: Tidak ada = alarm mati,
+                // pilihan lain (termasuk Tepat waktu) = alarm aktif.
+                reminderOn = v >= 0
+                refreshRem()
+                reminderToggle.second()
+            }
+        }
+        refreshRem()
+        jadwalBox.addView(remFlow)
+        jadwalBox.addView(reminderToggle.first)
+        jadwalBox.addView(
+            toggleRow("Pengingat konstan (gratis, bunyi terus)", { constantOn }, { constantOn = it }).first
+        )
 
         // Ulangi
         val repLabel = label("--ULANGI")
@@ -631,9 +649,11 @@ class TaskFormActivity : AppCompatActivity() {
                     includeFontPadding = false
                     isClickable = true
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    // Subtask oranye/amber seperti mockup; selesai muted + coret.
                     TerminalTheme.styleText(
-                        this, if (st.isDone) palette.fgMuted else palette.fg, 11f
+                        this, if (st.isDone) palette.fgMuted else palette.amber, 11f
                     )
+                    if (st.isDone) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
                     setOnClickListener {
                         subtasks[idx] = st.copy(isDone = !st.isDone)
                         renderSubtasks()

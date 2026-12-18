@@ -208,7 +208,8 @@ class TaskAdapter(
                 setPadding(0, dp(ctx, 1), 0, dp(ctx, 1))
                 setOnClickListener { onToggleSubtask(item, st.id) }
             }
-            TerminalTheme.styleText(tv, if (st.isDone) palette.fgMuted else palette.fg, 10.5f, false)
+            // Subtask oranye/amber seperti mockup; yang selesai muted + coret.
+            TerminalTheme.styleText(tv, if (st.isDone) palette.fgMuted else palette.amber, 10.5f, false)
             if (st.isDone) tv.paintFlags = tv.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
             h.subsBox.addView(tv)
         }
