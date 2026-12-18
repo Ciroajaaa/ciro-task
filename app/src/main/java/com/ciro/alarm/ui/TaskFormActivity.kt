@@ -627,7 +627,7 @@ class TaskFormActivity : AppCompatActivity() {
         timeBox.addView(timeTv)
         timeBox.addView(TextView(this).apply {
             text = "◷"
-            TerminalTheme.styleText(this, palette.fg, 15f, false)
+            TerminalTheme.styleText(this, palette.fg, 24f, false)
         })
         fun refreshTime() {
             if (selectedHour >= 0) {
