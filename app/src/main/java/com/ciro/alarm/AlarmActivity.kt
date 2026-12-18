@@ -24,6 +24,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.ciro.alarm.data.RepeatUnit
 import com.ciro.alarm.data.TaskItem
 import com.ciro.alarm.data.TaskRepository
+import com.ciro.alarm.data.TerminalThemeMode
 import com.ciro.alarm.ui.TerminalTheme
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -49,7 +50,9 @@ class AlarmActivity : AppCompatActivity() {
         }
 
         val repo = TaskRepository(this)
-        val palette = TerminalTheme.palette(repo.getThemeMode())
+        // Layar alarm selalu terminal gelap seperti mockup, apa pun tema app
+        // (tema putih bikin alarm bunyi tampil putih, bukan mockup).
+        val palette = TerminalTheme.palette(TerminalThemeMode.DARK_GREEN)
         TerminalTheme.applySystemBars(window, palette)
         // Mesin asli tidak membawa extras: tampilkan task pengingat
         // aktif yang jatuh temponya paling dekat.
@@ -75,9 +78,13 @@ class AlarmActivity : AppCompatActivity() {
                 }
             }
 
+        val statusBarH = resources.getIdentifier("status_bar_height", "dimen", "android")
+            .takeIf { it > 0 }?.let { resources.getDimensionPixelSize(it) } ?: dp(24)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(18), dp(14), dp(14))
+            // Atas diberi ruang status bar + heads-up notifikasi alarm
+            // (~84dp) biar top bar & jam tidak ketutup floating notif.
+            setPadding(dp(14), statusBarH + dp(96), dp(14), dp(14))
             setBackgroundColor(palette.bg)
         }
         setContentView(ScrollView(this).apply {
@@ -102,7 +109,7 @@ class AlarmActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        TerminalTheme.applySharpBorder(topBar, palette.surface, palette.border, 1)
+        TerminalTheme.applySharpBorder(topBar, palette.surface, palette.border, dp(1))
         topBar.addView(tv(TerminalTheme.amberDollar("\$ alarm --bunyi", palette),
             12f, palette.accent, true).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -170,7 +177,7 @@ class AlarmActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { setMargins(0, dp(12), 0, dp(14)) }
             }
-            TerminalTheme.applySharpBorder(card, palette.surface, palette.border, 1)
+            TerminalTheme.applySharpBorder(card, palette.surface, palette.border, dp(1))
 
             // Baris meta: [EDU] belajar · 21 Des 11:48 ........ !>>
             val metaRow = LinearLayout(this).apply {
@@ -181,7 +188,7 @@ class AlarmActivity : AppCompatActivity() {
                 center = true, topPad = 3, bottomPad = 3).apply {
                 setPadding(dp(8), dp(3), dp(8), dp(3))
             }
-            TerminalTheme.applySharpBorder(chip, palette.accentSoft, palette.border, 1)
+            TerminalTheme.applySharpBorder(chip, palette.accentSoft, palette.border, dp(1))
             metaRow.addView(chip)
             val catName = repo.getCategories().firstOrNull { it.code == task.categoryCode }
                 ?.name?.lowercase() ?: task.categoryCode.lowercase()
@@ -261,7 +268,7 @@ class AlarmActivity : AppCompatActivity() {
                     stopAlarm(); finish()
                 }
             }
-            TerminalTheme.applySharpBorder(b, palette.surface, palette.border, 1)
+            TerminalTheme.applySharpBorder(b, palette.surface, palette.border, dp(1))
             snoozeRow.addView(b)
         }
         root.addView(snoozeRow)
@@ -283,14 +290,12 @@ class AlarmActivity : AppCompatActivity() {
         TerminalTheme.applySharpBorder(btnDone, palette.accent, palette.accent)
         root.addView(btnDone)
 
-        val lightBg = (0.299 * Color.red(palette.bg) +
-            0.587 * Color.green(palette.bg) + 0.114 * Color.blue(palette.bg)) > 160
         val btnStop = tv(TerminalTheme.amberDollar("\$ MATIKAN ALARM", palette),
             13f, palette.amber, true, center = true, topPad = 11, bottomPad = 11).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             background = dashedBox(
-                Color.parseColor(if (lightBg) "#FFF3D6" else "#2A1E05"), palette.amber)
+                Color.parseColor("#2A1E05"), palette.amber)
             setOnClickListener { stopAlarm(); finish() }
         }
         root.addView(btnStop)
