@@ -51,6 +51,7 @@ import com.ciro.alarm.data.TaskItem
 import com.ciro.alarm.data.TaskRepository
 import com.ciro.alarm.data.TerminalThemeMode
 import com.ciro.alarm.data.deleteCategory
+import com.ciro.alarm.sync.BackupManager
 import com.ciro.alarm.ui.FlowLayout
 import com.ciro.alarm.ui.TaskAdapter
 import com.ciro.alarm.ui.TaskFormActivity
@@ -77,13 +78,12 @@ class MainActivity : AppCompatActivity() {
     private var sortMode = "tanggal" // tanggal | prioritas | kategori
     private var calSelectedDay: Long = startOfDay(System.currentTimeMillis())
     private var calCursorDay: Long = startOfDay(System.currentTimeMillis()) // bulan yang ditampilkan
-    private var histFilter = "all" // all | month | 3m
 
     // views halaman Tasks (dibuat ulang tiap renderPage)
     private var adapter: TaskAdapter? = null
     private var chipRow: LinearLayout? = null
 
-    private val pages = listOf("Tasks", "Kalender", "Stats", "Riwayat", "Profil")
+    private val pages = listOf("Tasks", "Kalender", "Stats", "Profil")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -314,7 +314,7 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener { page = p; renderAll() }
                 TerminalTheme.styleText(this, color, 11.2f, active)
-                // Bottom nav: ./Task (singular) ./Kalender ./Stats ./Riwayat ./Profil, tanpa spasi.
+                // Bottom nav: ./Task (singular) ./Kalender ./Stats ./Profil, tanpa spasi.
                 val navLabel = if (p == "Tasks") "Task" else p
                 val s = SpannableString("./$navLabel")
                 s.setSpan(ForegroundColorSpan(ColorUtils.setAlphaComponent(color, 153)), 0, 2, 0)
@@ -338,7 +338,6 @@ class MainActivity : AppCompatActivity() {
             "Tasks" -> content.addView(tasksPage())
             "Kalender" -> content.addView(kalenderPage())
             "Stats" -> content.addView(statsPage())
-            "Riwayat" -> content.addView(riwayatPage())
             else -> content.addView(profilPage())
         }
     }
@@ -609,7 +608,7 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    // ---------- KOMPONEN MOCKUP (Riwayat/Kalender) ----------
+    // ---------- KOMPONEN MOCKUP (Kalender) ----------
     private fun addFabButton(): Button = Button(this).apply {
         text = "+" + "\n" + "add"
         isAllCaps = false
@@ -649,14 +648,6 @@ class MainActivity : AppCompatActivity() {
         actions.forEach { row.addView(it) }
         return row
     }
-
-    private fun topBarIconBtn(iconRes: Int, desc: String, onClick: () -> Unit): FrameLayout =
-        iconBtn(iconRes, desc, onClick).also {
-            it.layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
-                .apply { setMargins(dp(6), 0, 0, 0) }
-            styleIconBtn(it)
-            TerminalTheme.applySharpBorder(it, palette.surface, palette.border, dp(1))
-        }
 
     private fun topBarTextBtn(text: String, onClick: () -> Unit): TextView = TextView(this).apply {
         this.text = text
@@ -718,18 +709,14 @@ class MainActivity : AppCompatActivity() {
             "tiap $days hari" else "tiap ${t.repeatInterval} $unit"
     }
 
-    private fun relDayLabel(day: Long): String {
-        val diff = (startOfDay(System.currentTimeMillis()) - day) / 86_400_000L
-        return when (diff) { 0L -> "hari ini"; 1L -> "kemarin"; else -> "$diff hari lalu" }
-    }
-
     /**
-     * Kartu task mockup .task/.hist-item: [chip] judul        edit > [DONE]
+     * Kartu task mockup .task: [chip] judul        edit > [DONE]
      *                                          meta kategori jam
      *                                          ↻ tiap ... (amber)
      */
     private fun mockupTaskCard(
-        t: TaskItem, meta: String, repeatLine: String?, badge: String?, strikeDone: Boolean
+        t: TaskItem, meta: String, repeatLine: String?, badge: String?, strikeDone: Boolean,
+        onToggleDone: ((TaskItem) -> Unit)? = null
     ): LinearLayout {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -742,6 +729,18 @@ class MainActivity : AppCompatActivity() {
             }
             TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
         }
+        // Checkbox [ ]/[x] seperti halaman Task (Kalender): ketuk = toggle
+        // selesai, tidak ikut membuka edit.
+        if (onToggleDone != null) card.addView(TextView(this).apply {
+            text = if (t.isDone) "[x]" else "[ ]"
+            gravity = Gravity.CENTER
+            minWidth = dp(30)
+            minHeight = dp(30)
+            setPadding(dp(2), dp(4), dp(2), dp(4))
+            contentDescription = if (t.isDone) "Tandai belum selesai" else "Tandai selesai"
+            TerminalTheme.styleText(this, if (t.isDone) palette.amber else palette.accent, 13f, true)
+            setOnClickListener { onToggleDone(t) }
+        })
         card.addView(catChip(t.categoryCode))
         val main = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -919,7 +918,17 @@ class MainActivity : AppCompatActivity() {
             })
             val meta = categoryNameOf(t.categoryCode).lowercase() + "  " +
                 SimpleDateFormat("d MMM HH:mm", idLocale).format(Date(t.dateMillis))
-            row.addView(mockupTaskCard(t, meta, null, null, strikeDone = true).apply {
+            row.addView(mockupTaskCard(
+                t, meta, null, null, strikeDone = true,
+                onToggleDone = { task ->
+                    val updated = task.copy(
+                        isDone = !task.isDone,
+                        completedAtMillis = if (!task.isDone) System.currentTimeMillis() else 0L
+                    )
+                    repo.upsertTask(updated); AlarmScheduler.schedule(this, updated)
+                    renderPage()
+                }
+            ).apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
             timeline.addView(row)
@@ -1344,159 +1353,6 @@ class MainActivity : AppCompatActivity() {
         box.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64))
         })
-    }
-
-    // ---------- RIWAYAT ----------
-    private fun riwayatPage(): View {
-        val frame = FrameLayout(this)
-        val box = pageBox()
-        val idLocale = Locale("id", "ID")
-
-        // $ ~/history --all   [trash]
-        box.addView(topBar(
-            "\$ ~/history --all",
-            listOf(topBarIconBtn(R.drawable.ic_trash, "Hapus riwayat") {
-                toastInfo("rm -rf history -- ditolak")
-            })
-        ))
-
-        // [ALL] [BULAN INI] [3 BULAN]
-        val chipRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, dp(2), 0, dp(4)) }
-        }
-        listOf("all" to "[ALL]", "month" to "[BULAN INI]", "3m" to "[3 BULAN]").forEach { (key, text) ->
-            val on = key == histFilter
-            chipRow.addView(TextView(this).apply {
-                this.text = text
-                gravity = Gravity.CENTER
-                minHeight = dp(24)
-                setPadding(dp(8), dp(4), dp(8), dp(4))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, dp(5), 0) }
-                setOnClickListener { histFilter = key; renderPage() }
-                TerminalTheme.styleText(this, if (on) palette.accent else palette.fg, 11f, true)
-                TerminalTheme.applySharpBorder(
-                    this, if (on) palette.accentSoft else palette.surface,
-                    if (on) palette.accent else palette.border, dp(1)
-                )
-            })
-        }
-        box.addView(chipRow)
-
-        val monthStart = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val threeMonthStart = Calendar.getInstance().apply {
-            timeInMillis = monthStart; add(Calendar.MONTH, -2)
-        }.timeInMillis
-        val done = repo.getTasks().filter { it.isDone }
-            .filter {
-                when (histFilter) {
-                    "month" -> it.completedAtMillis >= monthStart
-                    "3m" -> it.completedAtMillis >= threeMonthStart
-                    else -> true
-                }
-            }
-            .sortedByDescending { it.completedAtMillis }
-        if (done.isEmpty()) box.addView(emptyNote("history: 0 entri di rentang ini"))
-
-        val groups = done.groupBy { startOfDay(it.completedAtMillis) }
-        groups.forEach { (day, items) ->
-            // $ hari ini · Jum, 18 Des 2026            [1]
-            val head = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.BOTTOM
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(dp(1), dp(12), dp(1), dp(7)) }
-            }
-            head.addView(TextView(this).apply {
-                text = "\$"
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, dp(6), 0) }
-                TerminalTheme.styleText(this, palette.amber, 11.5f, true)
-            })
-            head.addView(TextView(this).apply {
-                text = relDayLabel(day)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, dp(6), 0) }
-                TerminalTheme.styleText(this, palette.accent, 11.5f, true)
-            })
-            head.addView(TextView(this).apply {
-                text = "· " + SimpleDateFormat("EEE, dd MMM yyyy", idLocale).format(Date(day))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                TerminalTheme.styleText(this, palette.fgMuted, 11.5f, false)
-            })
-            head.addView(TextView(this).apply {
-                text = "[${items.size}]"
-                TerminalTheme.styleText(this, palette.fgMuted, 11.5f, true)
-            })
-            box.addView(head)
-
-            // Garis timeline kiri + node kotak + kartu.
-            // Geometri di dalam batas layout (tanpa translation negatif yang
-            // terpotong clipChildren parent): padding halaman 8 + margin 1 +
-            // kolom node 20 = kartu mulai di 29dp seperti sebelumnya, node
-            // 11dp utuh di kiri kartu, garis lewat tengah node.
-            val list = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(dp(1), 0, 0, 0) }
-            }
-            items.forEachIndexed { i, t ->
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                    )
-                    if (i < items.lastIndex) setPadding(0, 0, 0, dp(5))
-                }
-                val nodeCol = FrameLayout(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(20), ViewGroup.LayoutParams.MATCH_PARENT)
-                }
-                // Garis vertikal lewat tengah node (node 0..11dp, garis di 5dp)
-                nodeCol.addView(View(this).apply {
-                    layoutParams = FrameLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT)
-                        .apply { setMargins(dp(5), 0, 0, 0) }
-                    setBackgroundColor(palette.border)
-                })
-                nodeCol.addView(View(this).apply {
-                    layoutParams = FrameLayout.LayoutParams(dp(11), dp(11)).apply {
-                        setMargins(0, dp(11), 0, 0)
-                    }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                        setColor(palette.bg)
-                        setStroke(dp(2), palette.accent)
-                    }
-                })
-                row.addView(nodeCol)
-                val jam = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(t.completedAtMillis))
-                val meta = categoryNameOf(t.categoryCode).lowercase() + "  " + jam
-                val repeatLine = if (t.repeatUnit != com.ciro.alarm.data.RepeatUnit.NONE)
-                    "↻ ${repeatLabelOf(t)} · terakhir ${relDayLabel(day)}" else null
-                row.addView(mockupTaskCard(t, meta, repeatLine, "DONE", strikeDone = false).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                list.addView(row)
-            }
-            box.addView(list)
-        }
-        box.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64))
-        })
-        frame.addView(scrollPage(box))
-        frame.addView(addFabButton())
-        return frame
     }
 
     // ---------- PROFIL ----------
@@ -2354,6 +2210,90 @@ class MainActivity : AppCompatActivity() {
         ))
         suaraBody.addView(soundBox)
 
+        // ----- BACKUP --TELEGRAM -----
+        val backupBody = collapsibleSection(box, "backup", "backup --telegram", "auto")
+        val backupBox = setBox()
+        backupBox.addView(nsHint(
+            "tiap task di-edit, disimpan, atau dihapus, cadangan (task + kategori + " +
+                "pengaturan) langsung terkirim otomatis ke Telegram. mirip CiroDisiplin, " +
+                "tapi cuma Telegram — tidak ke Drive."
+        ).apply { setPadding(0, 0, 0, dp(4)) })
+        var backupAuto = BackupManager.isAutoEnabled(this)
+        val backupSwitch = TextView(this).apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(18))
+        }
+        fun restyleBackupSwitch() {
+            backupSwitch.text = if (backupAuto) "ON" else "OFF"
+            TerminalTheme.styleText(
+                backupSwitch,
+                if (backupAuto) palette.onAccent else palette.fgMuted, 9.3f, true
+            )
+            TerminalTheme.applySharpBorder(
+                backupSwitch,
+                if (backupAuto) palette.accent else android.graphics.Color.TRANSPARENT,
+                if (backupAuto) palette.accent else palette.border, dp(1)
+            )
+        }
+        restyleBackupSwitch()
+        val backupRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(5), 0, dp(5)) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 2f * resources.displayMetrics.density
+                setColor(palette.surfaceAlt)
+                setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
+            }
+            setOnClickListener {
+                backupAuto = !backupAuto
+                BackupManager.setAutoEnabled(this@MainActivity, backupAuto)
+                restyleBackupSwitch()
+                toastInfo(if (backupAuto) "Auto backup: ON" else "Auto backup: OFF")
+            }
+        }
+        backupRow.addView(TextView(this).apply {
+            text = "Auto Backup"
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            TerminalTheme.styleText(this, palette.fg, 12.2f, true)
+        })
+        backupRow.addView(backupSwitch)
+        backupBox.addView(backupRow)
+        backupBox.addView(TextView(this).apply {
+            text = "pemicu: [EDIT] [SAVE] [DEL]"
+            setPadding(0, dp(2), 0, 0)
+            TerminalTheme.styleText(this, palette.fgMuted, 10.9f, true)
+        })
+        backupBox.addView(nsLabel("Backup Terakhir"))
+        val backupLastTv = TextView(this).apply {
+            TerminalTheme.styleText(this, palette.fg, 11.5f, false)
+        }
+        val backupLogTv = TextView(this).apply {
+            setPadding(0, dp(4), 0, 0)
+            setLineSpacing(0f, 1.4f)
+            TerminalTheme.styleText(this, palette.fgMuted, 10.9f, false)
+        }
+        fun refreshBackupStatus() {
+            backupLastTv.text = prefs.getString(BackupManager.PREF_LAST, null)
+                ?: "belum pernah backup"
+            val log = prefs.getString(BackupManager.PREF_LOG, "") ?: ""
+            backupLogTv.text = log
+            backupLogTv.visibility = if (log.isBlank()) View.GONE else View.VISIBLE
+        }
+        refreshBackupStatus()
+        backupBox.addView(backupLastTv)
+        backupBox.addView(backupLogTv)
+        backupBox.addView(dashedBtn("\$ backup sekarang") {
+            BackupManager.backupNow(this, repo.exportBackupJson())
+            // Upload async: segarkan status/log setelah hasil tercatat.
+            backupLastTv.postDelayed({ refreshBackupStatus() }, 3_500)
+        }.apply { (layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(8), 0, 0) })
+        backupBody.addView(backupBox)
+
         // ----- WIDGET --STDOUT -----
         val widgetBody = collapsibleSection(box, "widget", "widget --stdout", null)
         // Tanpa tanggal urut paling belakang di widget, bukan epoch.
@@ -2745,6 +2685,7 @@ class MainActivity : AppCompatActivity() {
                 if (idx >= 0) cats[idx] = cats[idx].copy(name = newName)
                 else cats.add(com.ciro.alarm.data.Category(newCode, newName))
                 repo.saveCategories(cats)
+                repo.triggerBackup("edit", "Kategori $newCode")
                 renderAll()
             }
             .setNegativeButton("Batal", null).show()

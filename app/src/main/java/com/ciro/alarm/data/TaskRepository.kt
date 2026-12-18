@@ -1,10 +1,12 @@
 package com.ciro.alarm.data
 
 import android.content.Context
+import com.ciro.alarm.sync.BackupManager
 import org.json.JSONArray
 import org.json.JSONObject
 
 class TaskRepository(context: Context) {
+    private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("ciro_task_db", Context.MODE_PRIVATE)
 
     fun getThemeMode(): TerminalThemeMode {
@@ -55,7 +57,7 @@ class TaskRepository(context: Context) {
         val existing = if (raw == null) emptyList()
             else JSONArray(raw).let { arr -> (0 until arr.length()).map { TaskItem.fromJson(arr.getJSONObject(it)) } }
         // Seed v2: instalasi Tahap 1 hanya punya 3 contoh; ganti dengan contoh
-        // mockup (TODAY 4, NEXT_7D 4, riwayat selesai) sekali saja.
+        // mockup (TODAY 4, NEXT_7D 4, task selesai) sekali saja.
         if (prefs.getInt("seed_version", 0) < 2 && existing.size <= 3) {
             val seed = seedTasks()
             saveTasks(seed)
@@ -104,7 +106,7 @@ class TaskRepository(context: Context) {
             dateMillis = at(1, 6, 0), timeHour = 6, timeMinute = 0,
             reminderEnabled = true, reminderMinutes = 5,
             repeatUnit = RepeatUnit.DAY, repeatInterval = 1),
-        // Riwayat selesai (buat Stats/Riwayat tidak kosong)
+        // Task selesai contoh (buat Stats tidak kosong)
         TaskItem(title = "Absen Pagi", categoryCode = "DEF", dateMillis = at(0, 6, 30),
             timeHour = 6, timeMinute = 30, isDone = true, completedAtMillis = at(0, 6, 30),
             repeatUnit = RepeatUnit.DAY),
@@ -129,10 +131,55 @@ class TaskRepository(context: Context) {
         val idx = list.indexOfFirst { it.id == task.id }
         if (idx >= 0) list[idx] = task else list.add(0, task)
         saveTasks(list)
+        // Backup otomatis ke Telegram tiap task disimpan/diedit (pola
+        // CiroDisiplin); mutasi beruntun digabung debounce di BackupManager.
+        BackupManager.triggerAutoBackup(
+            appContext, exportBackupJson(), task.title,
+            if (idx >= 0) "edit" else "save"
+        )
     }
 
     fun deleteTask(id: String) {
+        val title = getTasks().firstOrNull { it.id == id }?.title ?: "Data Task"
         saveTasks(getTasks().filterNot { it.id == id })
+        BackupManager.triggerAutoBackup(appContext, exportBackupJson(), title, "delete")
+    }
+
+    /** Backup otomatis untuk mutasi di luar task (mis. kategori diubah). */
+    fun triggerBackup(action: String, title: String) {
+        BackupManager.triggerAutoBackup(appContext, exportBackupJson(), title, action)
+    }
+
+    /**
+     * JSON cadangan lengkap: semua task, kategori, dan pengaturan
+     * (ciro_task_settings + tema/aksi geser dari ciro_task_db).
+     * Kunci status/log backup sendiri tidak ikut diekspor.
+     */
+    fun exportBackupJson(): String {
+        val settings = JSONObject()
+        fun putAll(map: Map<String, *>) {
+            map.forEach { (key, value) ->
+                if (key == BackupManager.PREF_LAST || key == BackupManager.PREF_LOG) return@forEach
+                when (value) {
+                    is Boolean, is Int, is Long, is Float, is String -> settings.put(key, value)
+                    is Set<*> -> settings.put(key, JSONArray(value.map { it.toString() }))
+                }
+            }
+        }
+        putAll(appContext.getSharedPreferences("ciro_task_settings", Context.MODE_PRIVATE).all)
+        putAll(prefs.all.filterKeys { it in setOf("theme_mode", "swipe_right", "swipe_left") })
+        return JSONObject().apply {
+            put("app", "CiroTask")
+            put("version", 1)
+            put("exportedAtMillis", System.currentTimeMillis())
+            put("tasks", JSONArray().apply { getTasks().forEach { put(it.toJson()) } })
+            put("categories", JSONArray().apply {
+                getCategories().forEach { c ->
+                    put(JSONObject().apply { put("code", c.code); put("name", c.name) })
+                }
+            })
+            put("settings", settings)
+        }.toString(2)
     }
 }
 
@@ -141,4 +188,5 @@ fun TaskRepository.deleteCategory(code: String) {
     if (code == "DEF") return
     saveCategories(getCategories().filterNot { it.code == code })
     saveTasks(getTasks().map { if (it.categoryCode == code) it.copy(categoryCode = "DEF") else it })
+    triggerBackup("edit", "Kategori $code")
 }
