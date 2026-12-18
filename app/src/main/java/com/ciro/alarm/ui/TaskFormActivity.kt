@@ -990,6 +990,9 @@ class TaskFormActivity : AppCompatActivity() {
                     etTitle.requestFocus()
                     return@setOnClickListener
                 }
+                // Subtask yang masih diketik di editor inline belum masuk list;
+                // simpan dulu, kalau tidak subtask terakhir hilang saat save.
+                if (subEditorOpen) commitOpenSub?.invoke()
                 if (repeatMode == "kustom") {
                     repeatInterval = etInterval.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
                 }

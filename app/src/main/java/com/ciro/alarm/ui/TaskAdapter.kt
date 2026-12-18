@@ -8,6 +8,7 @@ import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.text.style.ReplacementSpan
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.view.Gravity
@@ -55,6 +56,70 @@ class DashedLineView(ctx: android.content.Context, private val vertical: Boolean
 }
 
 /**
+ * #tag di dalam kotak garis putus-putus amber seperti mockup, bukan cuma
+ * tulisan. ReplacementSpan menggambar sendiri teks + kotaknya di dalam
+ * baris meta, jadi urutan baris 2 (#tag, pin, ulangi, pengingat) tetap.
+ */
+class DashedTagSpan(
+    ctx: android.content.Context,
+    private val textColor: Int,
+    private val borderColor: Int
+) : ReplacementSpan() {
+    private val density = ctx.resources.displayMetrics.density
+    private val padX = 5f * density
+    private val padY = 2f * density
+    private val boldMono = TerminalTheme.monoBold(ctx)
+
+    private fun textPaint(base: Paint): Paint = Paint(base).apply {
+        typeface = boldMono
+        color = textColor
+    }
+
+    override fun getSize(
+        paint: Paint, text: CharSequence?, start: Int, end: Int,
+        fm: Paint.FontMetricsInt?
+    ): Int {
+        val p = textPaint(paint)
+        if (fm != null) {
+            val m = p.fontMetricsInt
+            fm.ascent = m.ascent - padY.toInt()
+            fm.descent = m.descent + padY.toInt()
+            fm.top = fm.ascent
+            fm.bottom = fm.descent
+        }
+        val w = if (text == null) 0f else p.measureText(text, start, end)
+        return kotlin.math.ceil(w + padX * 2).toInt()
+    }
+
+    override fun draw(
+        canvas: Canvas, text: CharSequence?, start: Int, end: Int,
+        x: Float, top: Int, y: Int, bottom: Int, paint: Paint
+    ) {
+        if (text == null) return
+        val p = textPaint(paint)
+        val textW = p.measureText(text, start, end)
+        val rect = android.graphics.RectF(
+            x,
+            y + p.fontMetrics.ascent - padY,
+            x + textW + padX * 2,
+            y + p.fontMetrics.descent + padY
+        )
+        // Isi amber sangat tipis seperti mockup, lalu garis putus-putus.
+        canvas.drawRect(rect, Paint().apply {
+            style = Paint.Style.FILL
+            color = ColorUtils.setAlphaComponent(borderColor, 18)
+        })
+        canvas.drawRect(rect, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = density
+            color = borderColor
+            pathEffect = DashPathEffect(floatArrayOf(4f * density, 3f * density), 0f)
+        })
+        canvas.drawText(text, start, end, x + padX, y.toFloat(), p)
+    }
+}
+
+/**
  * Kartu task gaya mockup terminal + aksi geser:
  * - geser kanan penuh (>55% lebar) = auto selesai
  * - geser kiri penuh = hapus (undo di Snackbar pemanggil)
@@ -62,6 +127,9 @@ class DashedLineView(ctx: android.content.Context, private val vertical: Boolean
  *   (kanan 2 slot, kiri 3 slot; default kanan selesai+tanggal,
  *    kiri wontdo+pin+hapus; slot kosong disembunyikan)
  * - tap kartu = edit, tap [ ] = selesai, tap subtask = toggle subtask
+ * - tahan lama kartu = border aksen hijau selama jari menempel (mockup),
+ *   lepas/geser/scroll = border kembali biasa; lepas setelah tahan-lama
+ *   tidak membuka edit
  */
 class TaskAdapter(
     private var rows: List<TaskRow>,
@@ -86,6 +154,26 @@ class TaskAdapter(
     override fun getItemViewType(position: Int): Int = if (rows[position] is TaskRow.Header) 0 else 1
     override fun getItemCount(): Int = rows.size
 
+    /** Matikan border tahan-lama dan batalkan timer-nya, kembali ke border biasa. */
+    private fun clearLongPressHighlight(h: TaskVH) {
+        h.longPressRunnable?.let { h.card.removeCallbacks(it) }
+        h.longPressRunnable = null
+        if (h.longPressHighlighted) {
+            h.longPressHighlighted = false
+            TerminalTheme.applySharpBorder(
+                h.card, palette.surface, palette.border, dp(h.card.context, 1)
+            )
+        }
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        if (holder is TaskVH) {
+            clearLongPressHighlight(holder)
+            holder.boundTaskId = null
+        }
+        super.onViewRecycled(holder)
+    }
+
     class HeaderVH(
         val root: LinearLayout, val label: TextView, val count: TextView, val line: DashedLineView
     ) : RecyclerView.ViewHolder(root)
@@ -107,7 +195,14 @@ class TaskAdapter(
         val subsWrap: LinearLayout,
         val subsLine: DashedLineView,
         val subsBox: LinearLayout
-    ) : RecyclerView.ViewHolder(frame)
+    ) : RecyclerView.ViewHolder(frame) {
+        // Untuk border hijau tahan-lama: callback tertunda harus bisa
+        // dibatalkan saat jari lepas / ViewHolder dipakai ulang, dan tidak
+        // boleh menyalakan border untuk task lain setelah rebind.
+        var boundTaskId: String? = null
+        var longPressRunnable: Runnable? = null
+        var longPressHighlighted: Boolean = false
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val ctx = parent.context
@@ -245,6 +340,8 @@ class TaskAdapter(
 
     private fun bindTask(h: TaskVH, item: TaskItem) {
         val ctx = h.frame.context
+        clearLongPressHighlight(h)
+        h.boundTaskId = item.id
         h.card.translationX = 0f
         h.leftActions.visibility = View.INVISIBLE
         h.rightActions.visibility = View.INVISIBLE
@@ -296,7 +393,16 @@ class TaskAdapter(
             sb2.setSpan(StyleSpan(Typeface.BOLD), start, sb2.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         val snoozed = !item.isDone && item.snoozeUntilMillis > System.currentTimeMillis()
-        item.tags.forEach { addTag("#$it", palette.amber) }
+        // #tag tampil di kotak dashed amber seperti mockup, bukan tulisan saja.
+        item.tags.forEach { tag ->
+            if (sb2.isNotEmpty()) sb2.append("  ")
+            val start = sb2.length
+            sb2.append("#$tag".replace(' ', '\u00A0'))
+            sb2.setSpan(
+                DashedTagSpan(ctx, palette.amber, palette.amber),
+                start, sb2.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
         if (item.pinned) addTag("📌", palette.amber)
         if (item.repeatUnit != RepeatUnit.NONE) addTag("↻ ${repeatLabel(item)}", palette.accent)
         if (snoozed || item.constantReminder || item.reminderEnabled) addTag(
@@ -432,6 +538,67 @@ class TaskAdapter(
         var dragging = false
         var verticalScroll = false
         var movedBeyondSlop = false
+        var pressActive = false
+
+        // Tahan lama tanpa geser = border aksen (hijau di tema hijau)
+        // seperti mockup; lepas jari / mulai geser / scroll = border mati.
+        fun scheduleLongPressHighlight() {
+            clearLongPressHighlight(h)
+            val runnable = Runnable {
+                if (pressActive && !dragging && !verticalScroll && !movedBeyondSlop &&
+                    h.boundTaskId == item.id
+                ) {
+                    h.longPressHighlighted = true
+                    TerminalTheme.applySharpBorder(
+                        h.card, palette.surface, palette.accent, dp(h.card.context, 2)
+                    )
+                }
+            }
+            h.longPressRunnable = runnable
+            h.card.postDelayed(runnable, ViewConfiguration.getLongPressTimeout().toLong())
+        }
+
+        // Anak kartu yang clickable ([ ], edit ›, subtask) menelan sentuhan
+        // sendiri, jadi border tahan-lama diamati di sana juga tanpa
+        // menghalangi kliknya (return false = klik tetap jalan seperti biasa).
+        fun observeChildLongPress(view: View) {
+            var childDownX = 0f
+            var childDownY = 0f
+            view.setOnTouchListener { v, e ->
+                val touchSlop = ViewConfiguration.get(v.context).scaledTouchSlop.toFloat()
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        childDownX = e.rawX
+                        childDownY = e.rawY
+                        dragging = false
+                        verticalScroll = false
+                        movedBeyondSlop = false
+                        pressActive = true
+                        scheduleLongPressHighlight()
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (abs(e.rawX - childDownX) > touchSlop ||
+                            abs(e.rawY - childDownY) > touchSlop
+                        ) {
+                            movedBeyondSlop = true
+                            clearLongPressHighlight(h)
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        pressActive = false
+                        clearLongPressHighlight(h)
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        movedBeyondSlop = true
+                        clearLongPressHighlight(h)
+                    }
+                }
+                false
+            }
+        }
+        observeChildLongPress(h.checkTv)
+        observeChildLongPress(h.editTv)
+        for (i in 0 until h.subsBox.childCount) observeChildLongPress(h.subsBox.getChildAt(i))
 
         fun restoreCardPosition() {
             h.card.animate().cancel()
@@ -451,6 +618,8 @@ class TaskAdapter(
                     dragging = false
                     verticalScroll = false
                     movedBeyondSlop = false
+                    pressActive = true
+                    scheduleLongPressHighlight()
                     // Jangan tahan intercept di sini: RecyclerView harus bebas
                     // mengambil alih begitu gerakan terbukti scroll vertikal.
                     v.parent?.requestDisallowInterceptTouchEvent(false)
@@ -466,6 +635,8 @@ class TaskAdapter(
                     val dy = e.rawY - downY
                     if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
                         movedBeyondSlop = true
+                        // Sudah bergerak: bukan tahan-lama lagi.
+                        clearLongPressHighlight(h)
                     }
 
                     if (!dragging && abs(dy) > touchSlop && abs(dy) > abs(dx)) {
@@ -488,6 +659,8 @@ class TaskAdapter(
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    pressActive = false
+                    clearLongPressHighlight(h)
                     val dx = e.rawX - downX
                     val dy = e.rawY - downY
                     val cleanTap = !dragging && !verticalScroll && !movedBeyondSlop &&
@@ -524,6 +697,8 @@ class TaskAdapter(
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    pressActive = false
+                    clearLongPressHighlight(h)
                     // Parent mengambil alih untuk scroll (atau sistem membatalkan
                     // gesture). Cancel bukan tap: jangan buka edit/aksi apa pun.
                     if (!verticalScroll) restoreCardPosition()
@@ -536,6 +711,7 @@ class TaskAdapter(
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     // Jari kedua membatalkan kemungkinan tap bersih.
                     movedBeyondSlop = true
+                    clearLongPressHighlight(h)
                     true
                 }
                 else -> false
