@@ -1,0 +1,118 @@
+package com.ciro.alarm.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+enum class TerminalThemeMode {
+    DARK_GREEN,
+    DARK_AMBER,
+    LIGHT
+}
+
+enum class RepeatBasis {
+    DUE_DATE,
+    COMPLETION_DATE,
+    SELECTED_DATE
+}
+
+enum class RepeatUnit {
+    NONE,
+    DAY,
+    WEEK,
+    MONTH,
+    YEAR
+}
+
+data class SubTask(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val isDone: Boolean = false
+)
+
+data class Category(
+    val code: String,
+    val name: String
+)
+
+data class TaskItem(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val categoryCode: String = "DEF",
+    val dateMillis: Long = System.currentTimeMillis(),
+    val durationMinutes: Int = 0,
+    val timeHour: Int = -1,
+    val timeMinute: Int = -1,
+    val reminderEnabled: Boolean = false,
+    val constantReminder: Boolean = false,
+    val repeatUnit: RepeatUnit = RepeatUnit.NONE,
+    val repeatInterval: Int = 1,
+    val repeatBasis: RepeatBasis = RepeatBasis.DUE_DATE,
+    val repeatDays: List<Int> = emptyList(), // Calendar.MONDAY..SUNDAY
+    val notes: String = "",
+    val subtasks: List<SubTask> = emptyList(),
+    val isDone: Boolean = false,
+    val completedAtMillis: Long = 0L,
+    val createdAtMillis: Long = System.currentTimeMillis()
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("title", title)
+        put("categoryCode", categoryCode)
+        put("dateMillis", dateMillis)
+        put("durationMinutes", durationMinutes)
+        put("timeHour", timeHour)
+        put("timeMinute", timeMinute)
+        put("reminderEnabled", reminderEnabled)
+        put("constantReminder", constantReminder)
+        put("repeatUnit", repeatUnit.name)
+        put("repeatInterval", repeatInterval)
+        put("repeatBasis", repeatBasis.name)
+        put("repeatDays", JSONArray(repeatDays))
+        put("notes", notes)
+        put("subtasks", JSONArray().apply {
+            subtasks.forEach { st ->
+                put(JSONObject().apply {
+                    put("id", st.id)
+                    put("title", st.title)
+                    put("isDone", st.isDone)
+                })
+            }
+        })
+        put("isDone", isDone)
+        put("completedAtMillis", completedAtMillis)
+        put("createdAtMillis", createdAtMillis)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): TaskItem {
+            val daysArr = obj.optJSONArray("repeatDays") ?: JSONArray()
+            val days = (0 until daysArr.length()).map { daysArr.getInt(it) }
+            val subArr = obj.optJSONArray("subtasks") ?: JSONArray()
+            val subs = (0 until subArr.length()).map {
+                val s = subArr.getJSONObject(it)
+                SubTask(s.getString("id"), s.getString("title"), s.optBoolean("isDone", false))
+            }
+            return TaskItem(
+                id = obj.getString("id"),
+                title = obj.getString("title"),
+                categoryCode = obj.optString("categoryCode", "DEF"),
+                dateMillis = obj.optLong("dateMillis", System.currentTimeMillis()),
+                durationMinutes = obj.optInt("durationMinutes", 0),
+                timeHour = obj.optInt("timeHour", -1),
+                timeMinute = obj.optInt("timeMinute", -1),
+                reminderEnabled = obj.optBoolean("reminderEnabled", false),
+                constantReminder = obj.optBoolean("constantReminder", false),
+                repeatUnit = RepeatUnit.valueOf(obj.optString("repeatUnit", RepeatUnit.NONE.name)),
+                repeatInterval = obj.optInt("repeatInterval", 1),
+                repeatBasis = RepeatBasis.valueOf(obj.optString("repeatBasis", RepeatBasis.DUE_DATE.name)),
+                repeatDays = days,
+                notes = obj.optString("notes", ""),
+                subtasks = subs,
+                isDone = obj.optBoolean("isDone", false),
+                completedAtMillis = obj.optLong("completedAtMillis", 0L),
+                createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis())
+            )
+        }
+    }
+}
