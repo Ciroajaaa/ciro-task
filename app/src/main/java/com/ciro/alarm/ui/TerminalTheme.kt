@@ -68,7 +68,8 @@ object TerminalTheme {
     fun sharpBox(fill: Int, stroke: Int, strokePx: Int = 2): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 4f
+            // Radius mockup 2px CSS ≈ 2dp (bukan 4px mentah).
+            cornerRadius = 2f * android.content.res.Resources.getSystem().displayMetrics.density
             setColor(fill)
             setStroke(strokePx, stroke)
         }
