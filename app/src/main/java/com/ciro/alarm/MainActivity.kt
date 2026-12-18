@@ -1154,9 +1154,7 @@ class MainActivity : AppCompatActivity() {
             for (r in 0 until 5) {
                 val dayMs = today - (89 - (col * 5 + r)) * 86_400_000L
                 val real = doneDays[dayMs] ?: 0
-                val hash = ((dayMs / 86_400_000L) * 2654435761L) ushr 13
-                val pattern = when ((hash % 10).toInt()) { 0, 1, 2, 3, 4 -> 0; 5, 6 -> 1; else -> 2 }
-                val level = maxOf(pattern, if (real > 0) 2 else 0)
+                val level = when { real >= 3 -> 2; real >= 1 -> 1; else -> 0 }
                 val color = when (level) {
                     0 -> mixColor(palette.bg, palette.accent, 0.08f)
                     1 -> mixColor(palette.bg, palette.accent, 0.38f)
