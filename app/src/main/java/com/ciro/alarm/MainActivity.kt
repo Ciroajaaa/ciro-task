@@ -393,19 +393,7 @@ class MainActivity : AppCompatActivity() {
         }
         col.addView(recycler)
         frame.addView(col)
-
-        val fab = Button(this).apply {
-            text = "+\nadd"
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.END or Gravity.BOTTOM
-            ).apply { setMargins(0, 0, dp(10), dp(10)) }
-            setOnClickListener { startActivity(Intent(this@MainActivity, TaskFormActivity::class.java)) }
-        }
-        TerminalTheme.styleText(fab, palette.onAccent, 11.5f, true)
-        TerminalTheme.applySharpBorder(fab, palette.accent, palette.accent)
-        frame.addView(fab)
+        frame.addView(addFabButton())
 
         renderChips()
         refreshTaskRows()
@@ -517,9 +505,15 @@ class MainActivity : AppCompatActivity() {
     // ---------- KOMPONEN MOCKUP (Riwayat/Kalender) ----------
     private fun addFabButton(): Button = Button(this).apply {
         text = "+" + "\n" + "add"
-        setPadding(dp(10), dp(5), dp(10), dp(5))
+        isAllCaps = false
+        gravity = Gravity.CENTER
+        setPadding(0, 0, 0, 0)
+        // Matikan min size bawaan Button (88x48dp) supaya tidak melebar.
+        minWidth = 0; minimumWidth = 0
+        minHeight = 0; minimumHeight = 0
+        setLineSpacing(0f, 0.95f)
         layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            dp(64), dp(64),
             Gravity.END or Gravity.BOTTOM
         ).apply { setMargins(0, 0, dp(10), dp(10)) }
         setOnClickListener { startActivity(Intent(this@MainActivity, TaskFormActivity::class.java)) }
@@ -918,18 +912,7 @@ class MainActivity : AppCompatActivity() {
         fillStats(contentCol, query)
 
         frame.addView(scrollPage(box))
-        val fab = Button(this).apply {
-            text = "+\nadd"
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.END or Gravity.BOTTOM
-            ).apply { setMargins(0, 0, dp(10), dp(10)) }
-            setOnClickListener { startActivity(Intent(this@MainActivity, TaskFormActivity::class.java)) }
-        }
-        TerminalTheme.styleText(fab, palette.onAccent, 11.5f, true)
-        TerminalTheme.applySharpBorder(fab, palette.accent, palette.accent)
-        frame.addView(fab)
+        frame.addView(addFabButton())
         return frame
     }
 
@@ -1310,12 +1293,16 @@ class MainActivity : AppCompatActivity() {
             })
             box.addView(head)
 
-            // Garis timeline kiri + node kotak + kartu
+            // Garis timeline kiri + node kotak + kartu.
+            // Geometri di dalam batas layout (tanpa translation negatif yang
+            // terpotong clipChildren parent): padding halaman 8 + margin 1 +
+            // kolom node 20 = kartu mulai di 29dp seperti sebelumnya, node
+            // 11dp utuh di kiri kartu, garis lewat tengah node.
             val list = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(dp(6), 0, 0, 0) }
+                ).apply { setMargins(dp(1), 0, 0, 0) }
             }
             items.forEachIndexed { i, t ->
                 val row = LinearLayout(this).apply {
@@ -1326,10 +1313,12 @@ class MainActivity : AppCompatActivity() {
                     if (i < items.lastIndex) setPadding(0, 0, 0, dp(5))
                 }
                 val nodeCol = FrameLayout(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(15), ViewGroup.LayoutParams.MATCH_PARENT)
+                    layoutParams = LinearLayout.LayoutParams(dp(20), ViewGroup.LayoutParams.MATCH_PARENT)
                 }
+                // Garis vertikal lewat tengah node (node 0..11dp, garis di 5dp)
                 nodeCol.addView(View(this).apply {
                     layoutParams = FrameLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT)
+                        .apply { setMargins(dp(5), 0, 0, 0) }
                     setBackgroundColor(palette.border)
                 })
                 nodeCol.addView(View(this).apply {
@@ -1342,8 +1331,6 @@ class MainActivity : AppCompatActivity() {
                         setStroke(dp(2), palette.accent)
                     }
                 })
-                // node menjorok ke kiri garis seperti mockup (left:-21px dari kartu)
-                nodeCol.getChildAt(1).translationX = -dp(5).toFloat()
                 row.addView(nodeCol)
                 val jam = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(t.completedAtMillis))
                 val meta = categoryNameOf(t.categoryCode).lowercase() + "  " + jam
