@@ -24,10 +24,10 @@ class TaskRepository(context: Context) {
         if (raw == null) {
             val defaults = listOf(
                 Category("DEF", "Default"),
-                Category("FAM", "Family"),
-                Category("EDU", "Education"),
-                Category("PET", "Pet"),
-                Category("MED", "Medical")
+                Category("FAM", "Keluarga"),
+                Category("EDU", "Belajar"),
+                Category("PET", "Peliharaan"),
+                Category("MED", "Kesehatan")
             )
             saveCategories(defaults)
             return defaults
@@ -52,45 +52,71 @@ class TaskRepository(context: Context) {
 
     fun getTasks(): List<TaskItem> {
         val raw = prefs.getString("tasks", null)
-        if (raw == null) {
-            val now = System.currentTimeMillis()
-            val sample = listOf(
-                TaskItem(
-                    title = "Audit server & backup VPS",
-                    categoryCode = "DEF",
-                    dateMillis = now,
-                    timeHour = 9,
-                    timeMinute = 0,
-                    reminderEnabled = true,
-                    constantReminder = true,
-                    notes = "Cek disk D:\\ dan log daemon",
-                    subtasks = listOf(
-                        SubTask(title = "Cek disk usage", isDone = true),
-                        SubTask(title = "Sync repo cadangan", isDone = false)
-                    )
-                ),
-                TaskItem(
-                    title = "Beli pakan kucing",
-                    categoryCode = "PET",
-                    dateMillis = now + 86_400_000L,
-                    timeHour = 17,
-                    timeMinute = 30,
-                    reminderEnabled = true
-                ),
-                TaskItem(
-                    title = "Review materi Kotlin Coroutines",
-                    categoryCode = "EDU",
-                    dateMillis = now + 2 * 86_400_000L,
-                    repeatUnit = RepeatUnit.WEEK,
-                    repeatInterval = 1
-                )
-            )
-            saveTasks(sample)
-            return sample
+        val existing = if (raw == null) emptyList()
+            else JSONArray(raw).let { arr -> (0 until arr.length()).map { TaskItem.fromJson(arr.getJSONObject(it)) } }
+        // Seed v2: instalasi Tahap 1 hanya punya 3 contoh; ganti dengan contoh
+        // mockup (TODAY 4, NEXT_7D 4, riwayat selesai) sekali saja.
+        if (prefs.getInt("seed_version", 0) < 2 && existing.size <= 3) {
+            val seed = seedTasks()
+            saveTasks(seed)
+            prefs.edit().putInt("seed_version", 2).apply()
+            return seed
         }
-        val arr = JSONArray(raw)
-        return (0 until arr.length()).map { TaskItem.fromJson(arr.getJSONObject(it)) }
+        return existing
     }
+
+    private fun at(dayOffset: Int, hour: Int, minute: Int): Long =
+        java.util.Calendar.getInstance().apply {
+            add(java.util.Calendar.DAY_OF_YEAR, dayOffset)
+            set(java.util.Calendar.HOUR_OF_DAY, hour)
+            set(java.util.Calendar.MINUTE, minute)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+    private fun seedTasks(): List<TaskItem> = listOf(
+        TaskItem(title = "Task hari ini tampil di sini", categoryCode = "FAM",
+            dateMillis = at(0, 11, 48), timeHour = 11, timeMinute = 48),
+        TaskItem(title = "Contoh task yang simpel", categoryCode = "DEF",
+            dateMillis = at(0, 12, 48), timeHour = 12, timeMinute = 48),
+        TaskItem(title = "Bisa tambah banyak subtask ke satu task", categoryCode = "FAM",
+            dateMillis = at(0, 13, 48), timeHour = 13, timeMinute = 48,
+            notes = "detailnya ditulis di catatan",
+            subtasks = listOf(
+                SubTask(title = "Subtask ini buat detail lebih lanjut."),
+                SubTask(title = "Kamu bisa tambah subtask lain.")
+            )),
+        TaskItem(title = "Atur prioritas task", categoryCode = "EDU", priority = 3,
+            dateMillis = at(0, 14, 48), timeHour = 14, timeMinute = 48,
+            reminderEnabled = true, reminderMinutes = 30),
+        TaskItem(title = "Task 7 hari ke depan tampil di sini", categoryCode = "FAM",
+            dateMillis = at(2, 11, 48), timeHour = 11, timeMinute = 48),
+        TaskItem(title = "Pakai tag biar task makin jelas", categoryCode = "PET",
+            dateMillis = at(2, 11, 48), timeHour = 11, timeMinute = 48),
+        TaskItem(title = "Contoh task dengan fitur lengkap", categoryCode = "EDU", priority = 3,
+            dateMillis = at(3, 11, 48), timeHour = 11, timeMinute = 48,
+            reminderEnabled = true, constantReminder = true, reminderMinutes = 0,
+            repeatUnit = RepeatUnit.WEEK, repeatInterval = 1,
+            repeatDays = listOf(java.util.Calendar.FRIDAY),
+            notes = "ulangi tiap Jumat, pengingat konstan",
+            subtasks = listOf(SubTask(title = "cek jadwal", isDone = true), SubTask(title = "siapkan materi"))),
+        TaskItem(title = "Wall angel 10 menit", categoryCode = "MED", priority = 2,
+            dateMillis = at(1, 6, 0), timeHour = 6, timeMinute = 0,
+            reminderEnabled = true, reminderMinutes = 5,
+            repeatUnit = RepeatUnit.DAY, repeatInterval = 1),
+        // Riwayat selesai (buat Stats/Riwayat tidak kosong)
+        TaskItem(title = "Absen Pagi", categoryCode = "DEF", dateMillis = at(0, 6, 30),
+            timeHour = 6, timeMinute = 30, isDone = true, completedAtMillis = at(0, 6, 30),
+            repeatUnit = RepeatUnit.DAY),
+        TaskItem(title = "Ganti sarung bantal", categoryCode = "FAM", dateMillis = at(-3, 7, 1),
+            isDone = true, completedAtMillis = at(-3, 7, 1), repeatUnit = RepeatUnit.WEEK),
+        TaskItem(title = "Cek tekanan darah", categoryCode = "MED", dateMillis = at(-5, 7, 1),
+            isDone = true, completedAtMillis = at(-5, 7, 1)),
+        TaskItem(title = "Cuci motor", categoryCode = "DEF", dateMillis = at(-11, 7, 1),
+            isDone = true, completedAtMillis = at(-11, 7, 1)),
+        TaskItem(title = "Bersihkan filter AC", categoryCode = "FAM", dateMillis = at(-25, 7, 1),
+            isDone = true, completedAtMillis = at(-25, 7, 1), repeatUnit = RepeatUnit.MONTH)
+    )
 
     fun saveTasks(tasks: List<TaskItem>) {
         val arr = JSONArray()
@@ -108,4 +134,11 @@ class TaskRepository(context: Context) {
     fun deleteTask(id: String) {
         saveTasks(getTasks().filterNot { it.id == id })
     }
+}
+
+// helper kategori: hapus kategori, task-nya pindah ke DEF
+fun TaskRepository.deleteCategory(code: String) {
+    if (code == "DEF") return
+    saveCategories(getCategories().filterNot { it.code == code })
+    saveTasks(getTasks().map { if (it.categoryCode == code) it.copy(categoryCode = "DEF") else it })
 }

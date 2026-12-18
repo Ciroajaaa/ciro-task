@@ -36,6 +36,8 @@ class TaskFormActivity : AppCompatActivity() {
     private var repeatInterval = 1
     private val repeatDays = mutableSetOf<Int>()
     private val subtasks = mutableListOf<SubTask>()
+    private var priority = 0
+    private var reminderMinutes = -1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,25 +56,27 @@ class TaskFormActivity : AppCompatActivity() {
             repeatInterval = it.repeatInterval
             repeatDays.addAll(it.repeatDays)
             subtasks.addAll(it.subtasks)
+            priority = it.priority
+            reminderMinutes = it.reminderMinutes
         }
 
         val scroll = ScrollView(this).apply { setBackgroundColor(palette.bg) }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 24)
+            setPadding(28, 28, 28, 28)
         }
         scroll.addView(root)
         setContentView(scroll)
 
         val header = TextView(this).apply {
-            text = if (editingTask == null) "$ task --new" else "$ task --edit [${editingTask!!.id.take(6)}]"
+            text = if (editingTask == null) "$ nano task_baru.txt" else "$ nano task_edit.txt"
             setPadding(0, 0, 0, 16)
         }
         TerminalTheme.styleText(header, palette.accent, 14f, true)
         root.addView(header)
 
         val etTitle = EditText(this).apply {
-            hint = "Judul task..."
+            hint = "--JUDUL TASK"
             setText(editingTask?.title ?: "")
             setPadding(16, 12, 16, 12)
         }
@@ -82,7 +86,7 @@ class TaskFormActivity : AppCompatActivity() {
         root.addView(etTitle)
 
         // Category short codes
-        val catLabel = TextView(this).apply { text = "\n$ --category"; setPadding(0, 8, 0, 6) }
+        val catLabel = TextView(this).apply { text = "\n--KATEGORI"; setPadding(0, 8, 0, 6) }
         TerminalTheme.styleText(catLabel, palette.fgMuted, 11f, true)
         root.addView(catLabel)
 
@@ -103,8 +107,8 @@ class TaskFormActivity : AppCompatActivity() {
         fun refreshCatButtons() {
             catButtons.forEach { (code, b) ->
                 val active = code == selectedCat
-                TerminalTheme.styleText(b, if (active) palette.bg else palette.fg, 11f, active)
-                TerminalTheme.applySharpBorder(b, if (active) palette.accent else palette.surface, palette.border)
+                TerminalTheme.styleText(b, if (active) palette.accent else palette.fg, 11f, active)
+                TerminalTheme.applySharpBorder(b, if (active) palette.accentSoft else palette.surface, if (active) palette.accent else palette.border)
             }
         }
         catButtons.forEach { (code, b) ->
@@ -112,6 +116,37 @@ class TaskFormActivity : AppCompatActivity() {
         }
         refreshCatButtons()
         root.addView(HorizontalScrollView(this).apply { addView(catRow) })
+
+        // Prioritas
+        val prioLabel = TextView(this).apply { text = "\n--PRIORITAS"; setPadding(0, 8, 0, 6) }
+        TerminalTheme.styleText(prioLabel, palette.fgMuted, 11f, true)
+        root.addView(prioLabel)
+        val prioRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val prioBtns = mutableListOf<Pair<Int, Button>>()
+        listOf(0 to "— Tanpa", 1 to "<< Rendah", 2 to ">> Sedang", 3 to "!>> Tinggi").forEach { (v, lbl) ->
+            val b = Button(this).apply {
+                text = lbl; setPadding(14, 4, 14, 4)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 6, 0) }
+            }
+            prioBtns.add(v to b); prioRow.addView(b)
+        }
+        fun refreshPrio() = prioBtns.forEach { (v, b) ->
+            val active = v == priority
+            TerminalTheme.styleText(b, if (active) palette.accent else palette.fg, 10f, active)
+            TerminalTheme.applySharpBorder(b, if (active) palette.accentSoft else palette.surface,
+                if (active) palette.accent else palette.border)
+        }
+        prioBtns.forEach { (v, b) -> b.setOnClickListener { priority = v; refreshPrio() } }
+        refreshPrio()
+        root.addView(HorizontalScrollView(this).apply { addView(prioRow) })
+
+        val jump = TextView(this).apply {
+            text = "\n>> tanggal   >> pengingat   >> ulangi   >> catatan   >> subtask"
+        }
+        TerminalTheme.styleText(jump, palette.amber, 10f, true)
+        root.addView(jump)
 
         // Date, Time, Duration
         val dtRow = LinearLayout(this).apply {
@@ -165,6 +200,31 @@ class TaskFormActivity : AppCompatActivity() {
         TerminalTheme.applySharpBorder(etDuration, palette.surface, palette.border)
         root.addView(etDuration)
 
+        // Pengingat
+        val remLabel = TextView(this).apply { text = "\n--PENGINGAT"; setPadding(0, 8, 0, 6) }
+        TerminalTheme.styleText(remLabel, palette.fgMuted, 11f, true)
+        root.addView(remLabel)
+        val remRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val remBtns = mutableListOf<Pair<Int, Button>>()
+        listOf(-1 to "Tidak ada", 0 to "Tepat waktu", 5 to "5m", 30 to "30m", 60 to "1 jam", 1440 to "1 hari").forEach { (v, lbl) ->
+            val b = Button(this).apply {
+                text = lbl; setPadding(12, 4, 12, 4)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 6, 0) }
+            }
+            remBtns.add(v to b); remRow.addView(b)
+        }
+        fun refreshRem() = remBtns.forEach { (v, b) ->
+            val active = v == reminderMinutes
+            TerminalTheme.styleText(b, if (active) palette.accent else palette.fg, 10f, active)
+            TerminalTheme.applySharpBorder(b, if (active) palette.accentSoft else palette.surface,
+                if (active) palette.accent else palette.border)
+        }
+        remBtns.forEach { (v, b) -> b.setOnClickListener { reminderMinutes = v; refreshRem() } }
+        refreshRem()
+        root.addView(HorizontalScrollView(this).apply { addView(remRow) })
+
         // Reminder + Constant
         val cbReminder = CheckBox(this).apply {
             text = "Aktifkan Pengingat / Alarm"
@@ -180,7 +240,7 @@ class TaskFormActivity : AppCompatActivity() {
         root.addView(cbConstant)
 
         // Repeat Preset + Custom
-        val repLabel = TextView(this).apply { text = "\n$ --repeat"; setPadding(0, 8, 0, 6) }
+        val repLabel = TextView(this).apply { text = "\n--ULANGI"; setPadding(0, 8, 0, 6) }
         TerminalTheme.styleText(repLabel, palette.fgMuted, 11f, true)
         root.addView(repLabel)
 
@@ -201,8 +261,8 @@ class TaskFormActivity : AppCompatActivity() {
         fun refreshRepBtns() {
             repBtns.forEach { (u, b) ->
                 val active = u == repeatUnit
-                TerminalTheme.styleText(b, if (active) palette.bg else palette.fg, 10f, active)
-                TerminalTheme.applySharpBorder(b, if (active) palette.accent else palette.surface, palette.border)
+                TerminalTheme.styleText(b, if (active) palette.accent else palette.fg, 10f, active)
+                TerminalTheme.applySharpBorder(b, if (active) palette.accentSoft else palette.surface, if (active) palette.accent else palette.border)
             }
         }
         repBtns.forEach { (u, b) -> b.setOnClickListener { repeatUnit = u; refreshRepBtns() } }
@@ -220,9 +280,61 @@ class TaskFormActivity : AppCompatActivity() {
         TerminalTheme.applySharpBorder(etInterval, palette.surface, palette.border)
         root.addView(etInterval)
 
+        val basisRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 8, 0, 0) }
+        val basisBtns = mutableListOf<Pair<RepeatBasis, Button>>()
+        listOf(
+            RepeatBasis.DUE_DATE to "dari jatuh tempo",
+            RepeatBasis.COMPLETION_DATE to "dari selesai",
+            RepeatBasis.SELECTED_DATE to "dari dipilih"
+        ).forEach { (v, lbl) ->
+            val b = Button(this).apply {
+                text = lbl; setPadding(10, 4, 10, 4)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 6, 0) }
+            }
+            basisBtns.add(v to b); basisRow.addView(b)
+        }
+        fun refreshBasis() = basisBtns.forEach { (v, b) ->
+            val active = v == repeatBasis
+            TerminalTheme.styleText(b, if (active) palette.accent else palette.fg, 9f, active)
+            TerminalTheme.applySharpBorder(b, if (active) palette.accentSoft else palette.surface,
+                if (active) palette.accent else palette.border)
+        }
+        basisBtns.forEach { (v, b) -> b.setOnClickListener { repeatBasis = v; refreshBasis() } }
+        refreshBasis()
+        root.addView(HorizontalScrollView(this).apply { addView(basisRow) })
+
+        val dayRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 8, 0, 0) }
+        val dayBtns = mutableListOf<Pair<Int, Button>>()
+        listOf(
+            Calendar.MONDAY to "Sen", Calendar.TUESDAY to "Sel", Calendar.WEDNESDAY to "Rab",
+            Calendar.THURSDAY to "Kam", Calendar.FRIDAY to "Jum", Calendar.SATURDAY to "Sab",
+            Calendar.SUNDAY to "Min"
+        ).forEach { (v, lbl) ->
+            val b = Button(this).apply {
+                text = lbl; setPadding(12, 4, 12, 4)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 6, 0) }
+            }
+            dayBtns.add(v to b); dayRow.addView(b)
+        }
+        fun refreshDays() = dayBtns.forEach { (v, b) ->
+            val active = v in repeatDays
+            TerminalTheme.styleText(b, if (active) palette.accent else palette.fg, 10f, active)
+            TerminalTheme.applySharpBorder(b, if (active) palette.accentSoft else palette.surface,
+                if (active) palette.accent else palette.border)
+        }
+        dayBtns.forEach { (v, b) -> b.setOnClickListener {
+            if (v in repeatDays) repeatDays.remove(v) else repeatDays.add(v); refreshDays()
+        } }
+        refreshDays()
+        root.addView(HorizontalScrollView(this).apply { addView(dayRow) })
+
         // Notes
         val etNotes = EditText(this).apply {
-            hint = "Catatan..."
+            hint = "--CATATAN"
             setText(editingTask?.notes ?: "")
             minLines = 2
             setPadding(16, 10, 16, 10)
@@ -233,7 +345,7 @@ class TaskFormActivity : AppCompatActivity() {
         root.addView(etNotes)
 
         // Dynamic Subtasks
-        val subLabel = TextView(this).apply { text = "\n$ --subtasks"; setPadding(0, 8, 0, 6) }
+        val subLabel = TextView(this).apply { text = "\n--SUBTASK"; setPadding(0, 8, 0, 6) }
         TerminalTheme.styleText(subLabel, palette.fgMuted, 11f, true)
         root.addView(subLabel)
 
@@ -295,7 +407,7 @@ class TaskFormActivity : AppCompatActivity() {
 
         // Save
         val btnSave = Button(this).apply {
-            text = "[ SIMPAN TASK ]"
+            text = if (editingTask == null) "$ simpan task" else "$ update task"
             setOnClickListener {
                 val title = etTitle.text.toString().trim()
                 if (title.isEmpty()) return@setOnClickListener
@@ -306,7 +418,9 @@ class TaskFormActivity : AppCompatActivity() {
                     durationMinutes = etDuration.text.toString().toIntOrNull() ?: 0,
                     timeHour = selectedHour,
                     timeMinute = selectedMinute,
-                    reminderEnabled = cbReminder.isChecked,
+                    priority = priority,
+                    reminderMinutes = reminderMinutes,
+                    reminderEnabled = cbReminder.isChecked || reminderMinutes >= 0,
                     constantReminder = cbConstant.isChecked,
                     repeatUnit = repeatUnit,
                     repeatInterval = etInterval.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1,
@@ -319,8 +433,26 @@ class TaskFormActivity : AppCompatActivity() {
                 finish()
             }
         }
-        TerminalTheme.styleText(btnSave, palette.bg, 13f, true)
+        TerminalTheme.styleText(btnSave, palette.onAccent, 13f, true)
         TerminalTheme.applySharpBorder(btnSave, palette.accent, palette.border)
         root.addView(btnSave)
+
+        if (editingTask != null) {
+            val btnDelete = Button(this).apply {
+                text = "$ rm hapus task ini"
+                setOnClickListener {
+                    android.app.AlertDialog.Builder(this@TaskFormActivity)
+                        .setTitle("Hapus task?")
+                        .setMessage(editingTask!!.title)
+                        .setPositiveButton("ya, hapus") { _, _ ->
+                            repo.deleteTask(editingTask!!.id); finish()
+                        }
+                        .setNegativeButton("batal", null).show()
+                }
+            }
+            TerminalTheme.styleText(btnDelete, palette.danger, 12f, true)
+            TerminalTheme.applySharpBorder(btnDelete, palette.surface, palette.danger)
+            root.addView(btnDelete)
+        }
     }
 }

@@ -1,9 +1,11 @@
 package com.ciro.alarm.ui
 
 import android.graphics.Paint
-import android.view.LayoutInflater
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
@@ -12,92 +14,301 @@ import com.ciro.alarm.data.TaskItem
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
+sealed class TaskRow {
+    data class Header(val title: String, val count: Int) : TaskRow()
+    data class Task(val item: TaskItem) : TaskRow()
+}
+
+/**
+ * Kartu task gaya mockup terminal + aksi geser:
+ * - geser kanan penuh (>55% lebar) = auto selesai
+ * - geser kiri penuh = hapus (undo di Snackbar pemanggil)
+ * - geser separuh = berhenti terbuka, muncul 2 pilihan tiap sisi
+ *   kanan: [SELESAI][TANGGAL]  kiri: [PIN][HAPUS] (+ label tidak-dilakukan via long-press PIN? tidak, PIN saja)
+ * - tap kartu = edit, tap [ ] = selesai, tap subtask = toggle subtask
+ */
 class TaskAdapter(
-    private var items: List<TaskItem>,
+    private var rows: List<TaskRow>,
     private var palette: TerminalPalette,
+    private val categoryName: (String) -> String,
     private val onToggleDone: (TaskItem) -> Unit,
-    private val onEditClick: (TaskItem) -> Unit
-) : RecyclerView.Adapter<TaskAdapter.VH>() {
+    private val onToggleSubtask: (TaskItem, String) -> Unit,
+    private val onEditClick: (TaskItem) -> Unit,
+    private val onSwipeComplete: (TaskItem) -> Unit,
+    private val onSwipeDelete: (TaskItem) -> Unit,
+    private val onPin: (TaskItem) -> Unit,
+    private val onWontDo: (TaskItem) -> Unit
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-    class VH(val root: LinearLayout, val checkTv: TextView, val titleTv: TextView, val metaTv: TextView) :
-        RecyclerView.ViewHolder(root)
-
-    fun update(newItems: List<TaskItem>, newPalette: TerminalPalette) {
-        items = newItems
+    fun update(newRows: List<TaskRow>, newPalette: TerminalPalette) {
+        rows = newRows
         palette = newPalette
         notifyDataSetChanged()
     }
 
-    fun getItemAt(pos: Int): TaskItem = items[pos]
+    override fun getItemViewType(position: Int): Int = if (rows[position] is TaskRow.Header) 0 else 1
+    override fun getItemCount(): Int = rows.size
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+    class HeaderVH(val tv: TextView) : RecyclerView.ViewHolder(tv)
+
+    class TaskVH(
+        val frame: FrameLayout,
+        val card: LinearLayout,
+        val leftActions: LinearLayout,
+        val rightActions: LinearLayout,
+        val checkTv: TextView,
+        val catTv: TextView,
+        val titleTv: TextView,
+        val prioTv: TextView,
+        val metaTv: TextView,
+        val noteTv: TextView,
+        val subsBox: LinearLayout
+    ) : RecyclerView.ViewHolder(frame)
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val ctx = parent.context
-        val root = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(16, 12, 16, 12)
-            layoutParams = RecyclerView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 8) }
+        if (viewType == 0) {
+            val tv = TextView(ctx).apply {
+                layoutParams = RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(2, 14, 2, 6) }
+            }
+            return HeaderVH(tv)
         }
-        val checkTv = TextView(ctx).apply {
-            setPadding(0, 0, 16, 0)
+        fun actionBtn(label: String): TextView = TextView(ctx).apply {
+            text = label
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 76), ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        val leftActions = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.INVISIBLE
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START
+            )
+            addView(actionBtn("[x]\nSELESAI"))
+            addView(actionBtn("[ ]\nTANGGAL"))
+        }
+        val rightActions = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.INVISIBLE
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END
+            )
+            addView(actionBtn("[PIN]"))
+            addView(actionBtn("[rm]\nHAPUS"))
+        }
+
+        val checkTv = TextView(ctx).apply { setPadding(0, dp(ctx, 2), dp(ctx, 10), 0) }
+        val catTv = TextView(ctx).apply { setPadding(dp(ctx, 6), dp(ctx, 2), dp(ctx, 6), dp(ctx, 2)) }
+        val titleTv = TextView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(dp(ctx, 8), 0, dp(ctx, 4), 0)
+        }
+        val prioTv = TextView(ctx)
+        val titleRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(catTv); addView(titleTv); addView(prioTv)
+        }
+        val metaTv = TextView(ctx).apply { setPadding(dp(ctx, 34), dp(ctx, 3), 0, 0) }
+        val noteTv = TextView(ctx).apply { setPadding(dp(ctx, 34), dp(ctx, 2), 0, 0) }
+        val subsBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(ctx, 34), dp(ctx, 3), 0, 0)
         }
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addView(titleRow); addView(metaTv); addView(noteTv); addView(subsBox)
         }
-        val titleTv = TextView(ctx)
-        val metaTv = TextView(ctx)
-        col.addView(titleTv)
-        col.addView(metaTv)
-        root.addView(checkTv)
-        root.addView(col)
-        return VH(root, checkTv, titleTv, metaTv)
+        val card = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(ctx, 10), dp(ctx, 9), dp(ctx, 10), dp(ctx, 9))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            addView(checkTv); addView(col)
+        }
+        val frame = FrameLayout(ctx).apply {
+            layoutParams = RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(ctx, 7)) }
+            addView(leftActions); addView(rightActions); addView(card)
+        }
+        return TaskVH(frame, card, leftActions, rightActions, checkTv, catTv, titleTv, prioTv, metaTv, noteTv, subsBox)
     }
 
-    override fun getItemCount(): Int = items.size
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        when (val row = rows[position]) {
+            is TaskRow.Header -> {
+                val tv = (holder as HeaderVH).tv
+                tv.text = "> ${row.title}"
+                TerminalTheme.styleText(tv, palette.accent, 11f, true)
+                // jumlah di kanan tidak bisa di satu TextView; pakai tab sederhana
+                tv.text = "> ${row.title}  [${row.count}]"
+            }
+            is TaskRow.Task -> bindTask(holder as TaskVH, row.item)
+        }
+    }
 
-    override fun onBindViewHolder(holder: VH, position: Int) {
-        val item = items[position]
-        TerminalTheme.applySharpBorder(holder.root, palette.surface, palette.border, 2)
+    private fun bindTask(h: TaskVH, item: TaskItem) {
+        val ctx = h.frame.context
+        h.card.translationX = 0f
+        h.leftActions.visibility = View.INVISIBLE
+        h.rightActions.visibility = View.INVISIBLE
+        TerminalTheme.applySharpBorder(h.card, palette.surface, palette.border, 2)
 
-        holder.checkTv.text = if (item.isDone) "[x]" else "[ ]"
-        TerminalTheme.styleText(holder.checkTv, if (item.isDone) palette.accent else palette.fg, 13f, true)
-        holder.checkTv.setOnClickListener { onToggleDone(item) }
+        h.checkTv.text = if (item.isDone) "[x]" else "[ ]"
+        TerminalTheme.styleText(h.checkTv, if (item.isDone) palette.accent else palette.fgMuted, 13f, true)
+        h.checkTv.setOnClickListener { onToggleDone(item) }
 
-        holder.titleTv.text = item.title
+        h.catTv.text = item.categoryCode
+        TerminalTheme.styleText(h.catTv, palette.accent, 10f, true)
+        TerminalTheme.applySharpBorder(h.catTv, palette.accentSoft, palette.border, 1)
+
+        h.titleTv.text = (if (item.pinned) "[PIN] " else "") + item.title
         TerminalTheme.styleText(
-            holder.titleTv,
-            if (item.isDone) palette.fgMuted else palette.fg,
-            13f,
-            !item.isDone
+            h.titleTv,
+            when { item.isDone || item.wontDo -> palette.fgMuted; else -> palette.fg },
+            13f, !item.isDone
         )
-        holder.titleTv.paintFlags = if (item.isDone) {
-            holder.titleTv.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
-        } else {
-            holder.titleTv.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+        h.titleTv.paintFlags = if (item.isDone || item.wontDo)
+            h.titleTv.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+        else h.titleTv.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+
+        h.prioTv.text = when (item.priority) { 3 -> "!>>"; 2 -> ">>"; 1 -> ">"; else -> "" }
+        TerminalTheme.styleText(h.prioTv, if (item.priority >= 3) palette.danger else palette.amber, 11f, true)
+
+        val dateStr = SimpleDateFormat("dd MMM", Locale("id", "ID")).format(Date(item.dateMillis))
+        val timeStr = if (item.timeHour >= 0)
+            String.format(Locale.getDefault(), " %02d:%02d", item.timeHour, item.timeMinute) else ""
+        val tags = StringBuilder()
+        if (item.constantReminder) tags.append("  [CONST]")
+        else if (item.reminderEnabled) tags.append(
+            if (item.reminderMinutes > 0) "  ⏰ ${item.reminderMinutes}m" else "  ⏰"
+        )
+        if (item.repeatUnit != RepeatUnit.NONE) tags.append("  ↻ ${repeatLabel(item)}")
+        if (item.wontDo) tags.append("  [TIDAK DILAKUKAN]")
+        h.metaTv.text = "${categoryName(item.categoryCode).lowercase()}  $dateStr$timeStr$tags"
+        TerminalTheme.styleText(h.metaTv, palette.fgMuted, 10.5f, false)
+
+        if (item.notes.isNotBlank()) {
+            h.noteTv.visibility = View.VISIBLE
+            h.noteTv.text = "// ${item.notes}"
+            TerminalTheme.styleText(h.noteTv, palette.fgMuted, 10.5f, false)
+        } else h.noteTv.visibility = View.GONE
+
+        h.subsBox.removeAllViews()
+        item.subtasks.forEach { st ->
+            val tv = TextView(ctx).apply {
+                text = "└─ ${if (st.isDone) "[x]" else "[ ]"} ${st.title}"
+                setPadding(0, dp(ctx, 2), 0, dp(ctx, 2))
+                setOnClickListener { onToggleSubtask(item, st.id) }
+            }
+            TerminalTheme.styleText(tv, if (st.isDone) palette.fgMuted else palette.fg, 11f, false)
+            if (st.isDone) tv.paintFlags = tv.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+            h.subsBox.addView(tv)
         }
+        h.subsBox.visibility = if (item.subtasks.isEmpty()) View.GONE else View.VISIBLE
 
-        val dateStr = SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date(item.dateMillis))
-        val timeStr = if (item.timeHour >= 0) String.format(Locale.getDefault(), " %02d:%02d", item.timeHour, item.timeMinute) else ""
-        val durStr = if (item.durationMinutes > 0) " ${item.durationMinutes}m" else ""
-        val remStr = when {
-            item.constantReminder -> " [CONST]"
-            item.reminderEnabled -> " [ALM]"
-            else -> ""
+        // tombol aksi separuh-geser
+        fun styleAction(tv: TextView, color: Int, bg: Int) {
+            TerminalTheme.styleText(tv, color, 10f, true)
+            TerminalTheme.applySharpBorder(tv, bg, palette.border, 1)
         }
-        val repStr = if (item.repeatUnit != RepeatUnit.NONE) " [R:${item.repeatInterval}${item.repeatUnit.name.first()}]" else ""
-        val subStr = if (item.subtasks.isNotEmpty()) {
-            val doneCount = item.subtasks.count { it.isDone }
-            " [SUB:$doneCount/${item.subtasks.size}]"
-        } else ""
-        val noteStr = if (item.notes.isNotBlank()) " [NOTE]" else ""
+        val l0 = h.leftActions.getChildAt(0) as TextView
+        val l1 = h.leftActions.getChildAt(1) as TextView
+        val r0 = h.rightActions.getChildAt(0) as TextView
+        val r1 = h.rightActions.getChildAt(1) as TextView
+        styleAction(l0, palette.onAccent, palette.accent)
+        styleAction(l1, palette.fg, palette.surfaceAlt)
+        styleAction(r0, palette.fg, palette.surfaceAlt)
+        styleAction(r1, palette.onAccent, palette.danger)
+        l0.setOnClickListener { closeCard(h); onSwipeComplete(item) }
+        l1.setOnClickListener { closeCard(h); onEditClick(item) }
+        r0.setOnClickListener { closeCard(h); onPin(item) }
+        r0.setOnLongClickListener { closeCard(h); onWontDo(item); true }
+        r1.setOnClickListener { closeCard(h); onSwipeDelete(item) }
 
-        holder.metaTv.text = "[${item.categoryCode}] $dateStr$timeStr$durStr$remStr$repStr$subStr$noteStr"
-        TerminalTheme.styleText(holder.metaTv, palette.fgMuted, 10f, false)
-
-        holder.root.setOnClickListener { onEditClick(item) }
+        attachSwipe(h, item)
     }
+
+    private fun repeatLabel(item: TaskItem): String {
+        val unit = when (item.repeatUnit) {
+            RepeatUnit.DAY -> "hari"; RepeatUnit.WEEK -> "minggu"
+            RepeatUnit.MONTH -> "bulan"; RepeatUnit.YEAR -> "tahun"; RepeatUnit.NONE -> ""
+        }
+        val days = item.repeatDays.sorted().joinToString(",") { dayName(it) }
+        return "tiap ${item.repeatInterval} $unit" + if (days.isNotEmpty()) " · $days" else ""
+    }
+
+    private fun dayName(calDay: Int): String = when (calDay) {
+        java.util.Calendar.MONDAY -> "Sen"; java.util.Calendar.TUESDAY -> "Sel"
+        java.util.Calendar.WEDNESDAY -> "Rab"; java.util.Calendar.THURSDAY -> "Kam"
+        java.util.Calendar.FRIDAY -> "Jum"; java.util.Calendar.SATURDAY -> "Sab"
+        else -> "Min"
+    }
+
+    private fun closeCard(h: TaskVH) {
+        h.card.animate().translationX(0f).setDuration(160).start()
+        h.leftActions.visibility = View.INVISIBLE
+        h.rightActions.visibility = View.INVISIBLE
+    }
+
+    private fun attachSwipe(h: TaskVH, item: TaskItem) {
+        var downX = 0f; var downY = 0f; var startTx = 0f; var dragging = false
+        h.card.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY; startTx = h.card.translationX; dragging = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downX; val dy = e.rawY - downY
+                    if (!dragging && abs(dx) > dp(v.context, 12) && abs(dx) > abs(dy)) {
+                        dragging = true
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    if (dragging) {
+                        val tx = (startTx + dx).coerceIn(-v.width.toFloat(), v.width.toFloat())
+                        h.card.translationX = tx
+                        h.leftActions.visibility = if (tx > 4) View.VISIBLE else View.INVISIBLE
+                        h.rightActions.visibility = if (tx < -4) View.VISIBLE else View.INVISIBLE
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val tx = h.card.translationX
+                    val w = v.width.toFloat().coerceAtLeast(1f)
+                    when {
+                        !dragging -> {
+                            if (abs(startTx) > 4f) closeCard(h) else onEditClick(item)
+                        }
+                        tx > w * 0.55f -> {
+                            h.card.animate().translationX(w).setDuration(160)
+                                .withEndAction { onSwipeComplete(item) }.start()
+                        }
+                        tx < -w * 0.55f -> {
+                            h.card.animate().translationX(-w).setDuration(160)
+                                .withEndAction { onSwipeDelete(item) }.start()
+                        }
+                        tx > dp(v.context, 56) ->
+                            h.card.animate().translationX(dp(v.context, 152).toFloat()).setDuration(160).start()
+                        tx < -dp(v.context, 56) ->
+                            h.card.animate().translationX(-dp(v.context, 152).toFloat()).setDuration(160).start()
+                        else -> closeCard(h)
+                    }
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun dp(ctx: android.content.Context, v: Int): Int =
+        (v * ctx.resources.displayMetrics.density).toInt()
 }

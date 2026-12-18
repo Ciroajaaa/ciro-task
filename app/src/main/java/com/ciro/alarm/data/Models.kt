@@ -51,6 +51,10 @@ data class TaskItem(
     val repeatDays: List<Int> = emptyList(), // Calendar.MONDAY..SUNDAY
     val notes: String = "",
     val subtasks: List<SubTask> = emptyList(),
+    val priority: Int = 0, // 0 tanpa, 1 rendah, 2 sedang, 3 tinggi
+    val pinned: Boolean = false,
+    val wontDo: Boolean = false,
+    val reminderMinutes: Int = -1, // -1 tidak ada, 0 tepat waktu, >0 menit sebelum
     val isDone: Boolean = false,
     val completedAtMillis: Long = 0L,
     val createdAtMillis: Long = System.currentTimeMillis()
@@ -79,6 +83,10 @@ data class TaskItem(
                 })
             }
         })
+        put("priority", priority)
+        put("pinned", pinned)
+        put("wontDo", wontDo)
+        put("reminderMinutes", reminderMinutes)
         put("isDone", isDone)
         put("completedAtMillis", completedAtMillis)
         put("createdAtMillis", createdAtMillis)
@@ -109,6 +117,10 @@ data class TaskItem(
                 repeatDays = days,
                 notes = obj.optString("notes", ""),
                 subtasks = subs,
+                priority = obj.optInt("priority", 0),
+                pinned = obj.optBoolean("pinned", false),
+                wontDo = obj.optBoolean("wontDo", false),
+                reminderMinutes = obj.optInt("reminderMinutes", -1),
                 isDone = obj.optBoolean("isDone", false),
                 completedAtMillis = obj.optLong("completedAtMillis", 0L),
                 createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis())

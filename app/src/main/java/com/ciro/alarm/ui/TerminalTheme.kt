@@ -10,50 +10,53 @@ import com.ciro.alarm.data.TerminalThemeMode
 data class TerminalPalette(
     val bg: Int,
     val surface: Int,
+    val surfaceAlt: Int,
     val fg: Int,
     val fgMuted: Int,
     val border: Int,
     val accent: Int,
-    val danger: Int
+    val accentSoft: Int,
+    val onAccent: Int,
+    val danger: Int,
+    val amber: Int
 )
 
 object TerminalTheme {
     val mono: Typeface = Typeface.MONOSPACE
 
+    // Palet mengikuti mockup: blok aktif = permukaan gelap + teks aksen,
+    // bukan blok hijau terang penuh yang mendominasi layar.
     fun palette(mode: TerminalThemeMode): TerminalPalette = when (mode) {
         TerminalThemeMode.DARK_GREEN -> TerminalPalette(
-            bg = Color.parseColor("#080C08"),
-            surface = Color.parseColor("#0F160F"),
-            fg = Color.parseColor("#00FF66"),
-            fgMuted = Color.parseColor("#3D8B5A"),
-            border = Color.parseColor("#1E4D2B"),
-            accent = Color.parseColor("#00FF66"),
-            danger = Color.parseColor("#FF4444")
+            bg = Color.parseColor("#0A0F0A"), surface = Color.parseColor("#10160F"),
+            surfaceAlt = Color.parseColor("#16211A"), fg = Color.parseColor("#D7F5DE"),
+            fgMuted = Color.parseColor("#7FA98C"), border = Color.parseColor("#2A4A33"),
+            accent = Color.parseColor("#33FF66"), accentSoft = Color.parseColor("#12351C"),
+            onAccent = Color.parseColor("#06130A"), danger = Color.parseColor("#FF5555"),
+            amber = Color.parseColor("#FFB000")
         )
         TerminalThemeMode.DARK_AMBER -> TerminalPalette(
-            bg = Color.parseColor("#0C0904"),
-            surface = Color.parseColor("#161108"),
-            fg = Color.parseColor("#FFB000"),
-            fgMuted = Color.parseColor("#8A6212"),
-            border = Color.parseColor("#4D3609"),
-            accent = Color.parseColor("#FFB000"),
-            danger = Color.parseColor("#FF4444")
+            bg = Color.parseColor("#0D0A05"), surface = Color.parseColor("#171208"),
+            surfaceAlt = Color.parseColor("#211809"), fg = Color.parseColor("#F7E8C8"),
+            fgMuted = Color.parseColor("#B08D4F"), border = Color.parseColor("#54401A"),
+            accent = Color.parseColor("#FFB000"), accentSoft = Color.parseColor("#38280A"),
+            onAccent = Color.parseColor("#171002"), danger = Color.parseColor("#FF5555"),
+            amber = Color.parseColor("#FFB000")
         )
         TerminalThemeMode.LIGHT -> TerminalPalette(
-            bg = Color.parseColor("#F4F4F0"),
-            surface = Color.parseColor("#FFFFFF"),
-            fg = Color.parseColor("#111111"),
-            fgMuted = Color.parseColor("#666666"),
-            border = Color.parseColor("#222222"),
-            accent = Color.parseColor("#006633"),
-            danger = Color.parseColor("#CC0000")
+            bg = Color.parseColor("#FBFCFB"), surface = Color.parseColor("#FFFFFF"),
+            surfaceAlt = Color.parseColor("#EEF6EF"), fg = Color.parseColor("#1C2B1C"),
+            fgMuted = Color.parseColor("#6B7A6B"), border = Color.parseColor("#C9D8CC"),
+            accent = Color.parseColor("#0A7A2E"), accentSoft = Color.parseColor("#E2F3E6"),
+            onAccent = Color.parseColor("#FFFFFF"), danger = Color.parseColor("#C62828"),
+            amber = Color.parseColor("#A86E00")
         )
     }
 
     fun sharpBox(fill: Int, stroke: Int, strokePx: Int = 2): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 0f
+            cornerRadius = 4f
             setColor(fill)
             setStroke(strokePx, stroke)
         }
@@ -62,6 +65,7 @@ object TerminalTheme {
         tv.typeface = if (bold) Typeface.create(mono, Typeface.BOLD) else mono
         tv.setTextColor(color)
         tv.textSize = sizeSp
+        tv.includeFontPadding = false
     }
 
     fun applySharpBorder(view: View, fill: Int, stroke: Int, strokePx: Int = 2) {
