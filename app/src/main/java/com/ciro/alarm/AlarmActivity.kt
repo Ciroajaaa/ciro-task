@@ -195,8 +195,10 @@ class AlarmActivity : AppCompatActivity() {
             metaRow.addView(chip)
             val catName = repo.getCategories().firstOrNull { it.code == task.categoryCode }
                 ?.name?.lowercase() ?: task.categoryCode.lowercase()
-            val dateStr = SimpleDateFormat("dd MMM", Locale("id", "ID")).format(Date(task.dateMillis))
-            val timeStr = if (task.timeHour >= 0)
+            val dateStr = if (task.dateMillis > 0)
+                SimpleDateFormat("dd MMM", Locale("id", "ID")).format(Date(task.dateMillis))
+            else "tanpa tanggal"
+            val timeStr = if (task.dateMillis > 0 && task.timeHour >= 0)
                 String.format(Locale.getDefault(), " %02d:%02d", task.timeHour, task.timeMinute) else ""
             metaRow.addView(tv("  $catName · $dateStr$timeStr", 11f, palette.fgMuted).apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)

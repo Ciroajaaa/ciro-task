@@ -46,6 +46,7 @@ object AlarmScheduler {
     /** Trigger pengingat task, atau null kalau tidak perlu / sudah lewat. */
     fun triggerMillis(task: TaskItem, now: Long = System.currentTimeMillis()): Long? {
         if (task.isDone || task.wontDo) return null
+        if (task.dateMillis <= 0L) return null // tanpa tanggal: tidak ada alarm
         if (!task.reminderEnabled && !task.constantReminder) return null
         val beforeMin = if (task.reminderMinutes >= 0) task.reminderMinutes else 0
         val trigger = dueMillis(task) - beforeMin * 60_000L

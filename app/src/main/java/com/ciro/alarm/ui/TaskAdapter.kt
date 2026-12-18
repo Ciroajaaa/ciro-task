@@ -28,7 +28,13 @@ import java.util.Locale
 import kotlin.math.abs
 
 sealed class TaskRow {
-    data class Header(val title: String, val count: Int, val collapsed: Boolean = false) : TaskRow()
+    // key = kunci stabil untuk prefs collapse (collapse_task_<key>);
+    // title = judul yang ditampilkan. Default key = title biar pemanggil
+    // lama (header kosong) tidak berubah perilaku.
+    data class Header(
+        val title: String, val count: Int, val collapsed: Boolean = false,
+        val key: String = title
+    ) : TaskRow()
     data class Task(val item: TaskItem) : TaskRow()
 }
 
@@ -145,7 +151,7 @@ class TaskAdapter(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END
             )
             addView(actionBtn("[SKIP]"))
-            addView(actionBtn("[PIN]"))
+            addView(actionBtn("📌\nPin"))
             addView(actionBtn("[DEL]"))
         }
 
@@ -229,7 +235,7 @@ class TaskAdapter(
                 h.root.contentDescription = if (collapsible)
                     "${row.title}, ${if (row.collapsed) "terlipat, tekan untuk buka daftar" else "tekan untuk lipat daftar"}"
                 else null
-                h.root.setOnClickListener(if (collapsible) View.OnClickListener { onHeaderClick(row.title) } else null)
+                h.root.setOnClickListener(if (collapsible) View.OnClickListener { onHeaderClick(row.key) } else null)
             }
             is TaskRow.Task -> bindTask(holder as TaskVH, row.item)
         }
@@ -268,8 +274,11 @@ class TaskAdapter(
         TerminalTheme.styleText(h.editTv, palette.amber, 9.6f, true)
         h.editTv.setOnClickListener { onEditClick(item) }
 
-        val dateStr = SimpleDateFormat("dd MMM", Locale("id", "ID")).format(Date(item.dateMillis))
-        val timeStr = if (item.timeHour >= 0)
+        // dateMillis <= 0 = tanpa tanggal (sentinel), jangan format epoch.
+        val dateStr = if (item.dateMillis > 0)
+            SimpleDateFormat("dd MMM", Locale("id", "ID")).format(Date(item.dateMillis))
+        else "tanpa tanggal"
+        val timeStr = if (item.dateMillis > 0 && item.timeHour >= 0)
             String.format(Locale.getDefault(), " %02d:%02d", item.timeHour, item.timeMinute) else ""
         val sb = SpannableStringBuilder("${categoryName(item.categoryCode).lowercase()}  $dateStr$timeStr")
         fun addTag(text: String, color: Int) {
@@ -280,7 +289,7 @@ class TaskAdapter(
             sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         val snoozed = !item.isDone && item.snoozeUntilMillis > System.currentTimeMillis()
-        if (item.pinned) addTag("[PIN]", 0xFF00A8CC.toInt())
+        if (item.pinned) addTag("📌", palette.amber)
         if (item.wontDo) addTag("[SKIP · tidak dilakukan]", palette.accent)
         if (item.repeatUnit != RepeatUnit.NONE) addTag("↻ ${repeatLabel(item)}", palette.accent)
         if (snoozed || item.constantReminder || item.reminderEnabled) addTag(
@@ -357,7 +366,7 @@ class TaskAdapter(
                 val (label, bg, fg) = when (action) {
                     "selesai" -> Triple("[x]\nSelesai", 0xFF22C55E.toInt(), 0xFF04150A.toInt())
                     "tanggal" -> Triple("[TGL]\nTanggal", 0xFFFFB000.toInt(), 0xFF191200.toInt())
-                    "pin" -> Triple("[PIN]\nPin", 0xFF00A8CC.toInt(), 0xFF02141A.toInt())
+                    "pin" -> Triple("📌\nPin", 0xFFFF8C42.toInt(), 0xFF1F0E00.toInt())
                     "wontdo" -> Triple("[SKIP]\nTidak Akan Dilakukan", 0xFF3F4A3F.toInt(), 0xFFE6F2E6.toInt())
                     else -> Triple("[DEL]\nHapus", 0xFFE5484D.toInt(), 0xFFFFFFFF.toInt())
                 }

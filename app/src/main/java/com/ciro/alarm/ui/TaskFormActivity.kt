@@ -126,6 +126,11 @@ class TaskFormActivity : AppCompatActivity() {
     private val repeatDays = mutableSetOf<Int>()
     private val subtasks = mutableListOf<SubTask>()
     private var priority = 0
+    private var pinnedOn = false
+    // Tanpa tanggal: tersimpan sebagai dateMillis = 0 (sentinel).
+    // selectedDateMillis tetap menyimpan tanggal terakhir yang dipilih,
+    // biar mematikan toggle ini mengembalikan tanggal semula.
+    private var noDate = false
     // Task baru: default pengingat Tepat waktu (0) dan alarm aktif,
     // biar tidak lupa bunyi. Edit task lama tetap pakai nilai tersimpan.
     private var reminderMinutes = 0
@@ -182,7 +187,9 @@ class TaskFormActivity : AppCompatActivity() {
         editingTask = if (taskId != null) repo.getTasks().find { it.id == taskId } else null
         editingTask?.let {
             selectedCat = it.categoryCode
-            selectedDateMillis = it.dateMillis
+            noDate = it.dateMillis <= 0
+            selectedDateMillis = if (it.dateMillis > 0) it.dateMillis
+                else System.currentTimeMillis()
             selectedHour = it.timeHour
             selectedMinute = it.timeMinute
             repeatUnit = it.repeatUnit
@@ -191,6 +198,7 @@ class TaskFormActivity : AppCompatActivity() {
             repeatDays.addAll(it.repeatDays)
             subtasks.addAll(it.subtasks)
             priority = it.priority
+            pinnedOn = it.pinned
             reminderMinutes = it.reminderMinutes
             reminderOn = it.reminderEnabled
             constantOn = it.constantReminder
@@ -262,6 +270,16 @@ class TaskFormActivity : AppCompatActivity() {
         refreshPrio()
         root.addView(prioFlow)
 
+        // Ditandai (pin): chip toggle, tampil di seksi Ditandai halaman depan
+        root.addView(label("--DITANDAI"))
+        val pinFlow = FlowLayout(this)
+        val chipPin = chip("📌 Ditandai")
+        fun refreshPin() = styleChip(chipPin, pinnedOn, 10.5f)
+        chipPin.setOnClickListener { pinnedOn = !pinnedOn; refreshPin() }
+        refreshPin()
+        pinFlow.addView(chipPin)
+        root.addView(pinFlow)
+
         // Chip lompat amber berbingkai, wrap
         val jumpFlow = FlowLayout(this).apply { setPadding(0, dp(12), 0, 0) }
         val jumpTargets = mutableMapOf<String, View>()
@@ -299,6 +317,11 @@ class TaskFormActivity : AppCompatActivity() {
         val tanggalLabel = label("--TANGGAL")
         jadwalBox.addView(tanggalLabel)
         jumpTargets["tanggal"] = jadwalBox
+
+        val noDateFlow = FlowLayout(this)
+        val chipNoDate = chip("tanpa tanggal")
+        noDateFlow.addView(chipNoDate)
+        jadwalBox.addView(noDateFlow)
 
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val tabTanggal = TextView(this).apply {
@@ -341,7 +364,9 @@ class TaskFormActivity : AppCompatActivity() {
         durContainer.addView(durFlow)
         jadwalBox.addView(durContainer)
 
+        var durasiTab = false
         fun refreshTabs(showDurasi: Boolean) {
+            durasiTab = showDurasi
             TerminalTheme.styleText(tabTanggal, if (!showDurasi) palette.accent else palette.fgMuted, 11f, !showDurasi)
             TerminalTheme.styleText(tabDurasi, if (showDurasi) palette.accent else palette.fgMuted, 11f, showDurasi)
             tabTanggal.background = TerminalBorderDrawable(
@@ -352,12 +377,18 @@ class TaskFormActivity : AppCompatActivity() {
                 if (showDurasi) palette.accentSoft else palette.surface, palette.border, dp(1).toFloat(),
                 underlineColor = if (showDurasi) palette.accent else null, underlinePx = dp(2).toFloat()
             )
-            calContainer.visibility = if (showDurasi) View.GONE else View.VISIBLE
-            durContainer.visibility = if (showDurasi) View.VISIBLE else View.GONE
+            tabRow.visibility = if (noDate) View.GONE else View.VISIBLE
+            calContainer.visibility = if (noDate || showDurasi) View.GONE else View.VISIBLE
+            durContainer.visibility = if (!noDate && showDurasi) View.VISIBLE else View.GONE
         }
+        fun refreshNoDate() {
+            styleChip(chipNoDate, noDate, 10.5f)
+            refreshTabs(durasiTab)
+        }
+        chipNoDate.setOnClickListener { noDate = !noDate; refreshNoDate() }
         tabTanggal.setOnClickListener { refreshTabs(false) }
         tabDurasi.setOnClickListener { refreshTabs(true) }
-        refreshTabs(false)
+        refreshNoDate()
 
         val monthNames = listOf(
             "Januari", "Februari", "Maret", "April", "Mei", "Juni",
@@ -402,7 +433,7 @@ class TaskFormActivity : AppCompatActivity() {
             }
             calContainer.addView(weekRow)
 
-            val taskDays = repo.getTasks().map {
+            val taskDays = repo.getTasks().filter { it.dateMillis > 0 }.map {
                 Calendar.getInstance().apply { timeInMillis = it.dateMillis }
                     .let { c -> Triple(c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)) }
             }.toSet()
@@ -777,14 +808,18 @@ class TaskFormActivity : AppCompatActivity() {
                 val task = (editingTask ?: TaskItem(title = title)).copy(
                     title = title,
                     categoryCode = selectedCat,
-                    dateMillis = selectedDateMillis,
+                    dateMillis = if (noDate) 0L else selectedDateMillis,
                     durationMinutes = etDuration.text.toString().toIntOrNull() ?: 0,
                     timeHour = selectedHour,
                     timeMinute = selectedMinute,
                     priority = priority,
+                    pinned = pinnedOn,
                     reminderMinutes = reminderMinutes,
-                    reminderEnabled = reminderOn || reminderMinutes >= 0,
-                    constantReminder = constantOn,
+                    // Tanpa tanggal tidak punya jatuh tempo: alarm tidak
+                    // boleh ikut tersimpan aktif (AlarmScheduler juga
+                    // menolak dateMillis <= 0 sebagai pengaman kedua).
+                    reminderEnabled = !noDate && (reminderOn || reminderMinutes >= 0),
+                    constantReminder = !noDate && constantOn,
                     repeatUnit = repeatUnit,
                     repeatInterval = repeatInterval,
                     repeatBasis = repeatBasis,

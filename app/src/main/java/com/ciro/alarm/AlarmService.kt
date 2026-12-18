@@ -167,6 +167,7 @@ class AlarmService : Service() {
     }
 
     private fun relativeDay(millis: Long): String {
+        if (millis <= 0L) return "Tanpa tanggal"
         fun startOfDay(ms: Long): Long = Calendar.getInstance().apply {
             timeInMillis = ms
             set(Calendar.HOUR_OF_DAY, 0)

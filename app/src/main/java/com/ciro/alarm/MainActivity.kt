@@ -455,8 +455,8 @@ class MainActivity : AppCompatActivity() {
             },
             onPin = { t -> repo.upsertTask(t.copy(pinned = !t.pinned)); refreshTaskRows() },
             onWontDo = { t -> val w = t.copy(wontDo = true); repo.upsertTask(w); AlarmScheduler.cancel(this, w); refreshTaskRows() },
-            onHeaderClick = { title ->
-                val key = "collapse_task_$title"
+            onHeaderClick = { sectionKey ->
+                val key = "collapse_task_$sectionKey"
                 val prefs = settingsPrefs()
                 prefs.edit().putBoolean(key, !prefs.getBoolean(key, false)).apply()
                 refreshTaskRows()
@@ -554,7 +554,12 @@ class MainActivity : AppCompatActivity() {
         val ad = adapter ?: return
         val todayStart = startOfDay(System.currentTimeMillis())
         val todayEnd = todayStart + 86_400_000L
-        val next7End = todayStart + 7 * 86_400_000L
+        val besokEnd = todayEnd + 86_400_000L
+        // "7 Hari Berikutnya" = setelah Besok s/d hari ke-+7 (inklusif),
+        // jadi batas atas eksklusifnya awal hari ke-+8.
+        val tujuhHariEnd = todayStart + 8 * 86_400_000L
+        // dateMillis <= 0 = tanpa tanggal: urut paling belakang, bukan epoch.
+        fun dateKey(t: TaskItem): Long = if (t.dateMillis > 0) t.dateMillis else Long.MAX_VALUE
         val all = repo.getTasks()
             .filter { currentCat == "ALL" || it.categoryCode == currentCat }
             .filter {
@@ -564,28 +569,41 @@ class MainActivity : AppCompatActivity() {
             .sortedWith(
                 when (sortMode) {
                     "prioritas" -> compareByDescending<TaskItem> { it.pinned }
-                        .thenByDescending { it.priority }.thenBy { it.dateMillis }
+                        .thenByDescending { it.priority }.thenBy { dateKey(it) }
                     "kategori" -> compareByDescending<TaskItem> { it.pinned }
-                        .thenBy { it.categoryCode }.thenBy { it.dateMillis }
-                    else -> compareByDescending<TaskItem> { it.pinned }.thenBy { it.dateMillis }
+                        .thenBy { it.categoryCode }.thenBy { dateKey(it) }
+                    else -> compareByDescending<TaskItem> { it.pinned }.thenBy { dateKey(it) }
                 }
             )
-        val today = all.filter { !it.isDone && it.dateMillis < todayEnd }
-        val next = all.filter { !it.isDone && it.dateMillis >= todayEnd && it.dateMillis < next7End }
-        val later = all.filter { !it.isDone && it.dateMillis >= next7End }
-        val done = all.filter { it.isDone }
+        // Pengelompokan ala TickTick (Bahasa Indonesia). Task selesai /
+        // wontDo hanya masuk Selesai, tidak dobel di seksi tanggal.
+        // Task pinned yang masih terbuka tampil di Ditandai DAN tetap
+        // tampil di seksi tanggalnya (atau Tanpa Tanggal).
+        val open = all.filter { !it.isDone && !it.wontDo }
+        val dated = open.filter { it.dateMillis > 0 }
+        val ditandai = open.filter { it.pinned }
+        val hariIni = dated.filter { it.dateMillis < todayEnd } // termasuk lewat jatuh tempo
+        val besok = dated.filter { it.dateMillis in todayEnd until besokEnd }
+        val tujuhHari = dated.filter { it.dateMillis in besokEnd until tujuhHariEnd }
+        val nanti = dated.filter { it.dateMillis >= tujuhHariEnd }
+        val tanpaTanggal = open.filter { it.dateMillis <= 0 }
+        val selesai = all.filter { it.isDone || it.wontDo }
         val rows = mutableListOf<TaskRow>()
-        // Seksi TODAY/NEXT_7D/DONE (dan NANTI) bisa dilipat; state tersimpan di prefs.
-        fun addSection(title: String, items: List<TaskItem>) {
+        // Seksi bisa dilipat; state tersimpan di prefs dengan kunci stabil
+        // (collapse_task_<key>), judul tampil Bahasa Indonesia.
+        fun addSection(key: String, title: String, items: List<TaskItem>) {
             if (items.isEmpty()) return
-            val collapsed = settingsPrefs().getBoolean("collapse_task_$title", false)
-            rows += TaskRow.Header(title, items.size, collapsed)
+            val collapsed = settingsPrefs().getBoolean("collapse_task_$key", false)
+            rows += TaskRow.Header(title, items.size, collapsed, key)
             if (!collapsed) items.forEach { rows += TaskRow.Task(it) }
         }
-        addSection("TODAY", today)
-        addSection("NEXT_7D", next)
-        addSection("NANTI", later)
-        addSection("DONE", done)
+        addSection("ditandai", "Ditandai", ditandai)
+        addSection("hari_ini", "Hari Ini", hariIni)
+        addSection("besok", "Besok", besok)
+        addSection("tujuh_hari", "7 Hari Berikutnya", tujuhHari)
+        addSection("nanti", "Nanti", nanti)
+        addSection("tanpa_tanggal", "Tidak Ada Tanggal", tanpaTanggal)
+        addSection("selesai", "Selesai", selesai)
         if (rows.isEmpty()) rows += TaskRow.Header("kosong — \$ +add buat task baru", 0)
         ad.update(rows, palette)
     }
@@ -810,7 +828,9 @@ class MainActivity : AppCompatActivity() {
         val startDow = first.get(Calendar.DAY_OF_WEEK) - 1 // Minggu=0
         val daysInMonth = first.getActualMaximum(Calendar.DAY_OF_MONTH)
         val totalCells = ((startDow + daysInMonth + 6) / 7) * 7
-        val taskCountByDay = repo.getTasks().groupingBy { startOfDay(it.dateMillis) }.eachCount()
+        // Tanpa tanggal (dateMillis <= 0) tidak masuk hitungan kalender.
+        val taskCountByDay = repo.getTasks().filter { it.dateMillis > 0 }
+            .groupingBy { startOfDay(it.dateMillis) }.eachCount()
 
         var idx = 0
         while (idx < totalCells) {
@@ -878,7 +898,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { setMargins(0, dp(12), 0, 0) }
         }
         val dayTasks = repo.getTasks()
-            .filter { startOfDay(it.dateMillis) == calSelectedDay }
+            .filter { it.dateMillis > 0 && startOfDay(it.dateMillis) == calSelectedDay }
             .sortedBy { it.timeHour * 60 + it.timeMinute }
         if (dayTasks.isEmpty()) timeline.addView(emptyNote("0 tasks di tanggal ini. idle."))
         dayTasks.forEach { t ->
@@ -1148,6 +1168,7 @@ class MainActivity : AppCompatActivity() {
         val year = Calendar.getInstance().get(Calendar.YEAR)
         val monthCounts = IntArray(12)
         tasks.forEach { t ->
+            if (t.dateMillis <= 0) return@forEach // tanpa tanggal, bukan Jan 1970
             val cal = Calendar.getInstance().apply { timeInMillis = t.dateMillis }
             if (cal.get(Calendar.YEAR) == year) monthCounts[cal.get(Calendar.MONTH)]++
         }
@@ -2335,7 +2356,9 @@ class MainActivity : AppCompatActivity() {
 
         // ----- WIDGET --STDOUT -----
         val widgetBody = collapsibleSection(box, "widget", "widget --stdout", null)
-        val upcoming = tasks.filter { !it.isDone }.sortedBy { it.dateMillis }
+        // Tanpa tanggal urut paling belakang di widget, bukan epoch.
+        val upcoming = tasks.filter { !it.isDone }
+            .sortedBy { if (it.dateMillis > 0) it.dateMillis else Long.MAX_VALUE }
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun widgetBox(dark: Boolean): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2401,7 +2424,9 @@ class MainActivity : AppCompatActivity() {
                 TerminalTheme.styleText(this, palette.fg, 10.6f, false)
             })
             row.addView(TextView(this).apply {
-                text = SimpleDateFormat("d MMM", Locale("id", "ID")).format(Date(t.dateMillis))
+                text = if (t.dateMillis > 0)
+                    SimpleDateFormat("d MMM", Locale("id", "ID")).format(Date(t.dateMillis))
+                else "tanpa tanggal"
                 TerminalTheme.styleText(this, palette.fgMuted, 10.6f, false)
             })
             w1.addView(row)
