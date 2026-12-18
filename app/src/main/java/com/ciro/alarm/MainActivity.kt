@@ -84,6 +84,8 @@ class MainActivity : AppCompatActivity() {
 
     // Kursor "_" header berkedip seperti mockup.
     private var headerTitle: TextView? = null
+    // Label jam sekarang di Kalender Harian ikut berkedip.
+    private var calNowHourLabel: TextView? = null
     private var cursorOn = true
     private val cursorHandler = Handler(Looper.getMainLooper())
     private val cursorBlink = object : Runnable {
@@ -92,6 +94,7 @@ class MainActivity : AppCompatActivity() {
             headerTitle?.text = TerminalTheme.amberDollar(
                 if (cursorOn) " \$ ciro@task:~_" else " \$ ciro@task:~ ", palette
             )
+            calNowHourLabel?.alpha = if (cursorOn) 1f else 0.15f
             cursorHandler.postDelayed(this, 530)
         }
     }
@@ -1156,6 +1159,7 @@ class MainActivity : AppCompatActivity() {
         val idLocale = Locale("id", "ID")
         calMode = settingsPrefs().getString("cal_mode", calMode) ?: calMode
         calNowAnchor = null
+        calNowHourLabel = null
 
         // $ cal 18 Desember 2026  [‹] [›]
         val top = LinearLayout(this).apply {
@@ -1645,6 +1649,10 @@ class MainActivity : AppCompatActivity() {
                 minWidth = dp(48)
                 setPadding(0, dp(4), dp(6), 0)
                 TerminalTheme.styleText(this, palette.amber, 10.5f, true)
+                if (isNow) {
+                    alpha = if (cursorOn) 1f else 0.15f
+                    calNowHourLabel = this
+                }
             })
             val tasks = byHour[h].orEmpty().sortedBy { it.timeMinute }
             if (tasks.isEmpty()) {
