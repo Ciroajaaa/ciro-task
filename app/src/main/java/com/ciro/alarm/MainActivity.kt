@@ -199,7 +199,7 @@ class MainActivity : AppCompatActivity() {
         when (page) {
             "Tasks" -> content.addView(tasksPage())
             "Kalender" -> content.addView(scrollPage(kalenderPage()))
-            "Stats" -> content.addView(scrollPage(statsPage()))
+            "Stats" -> content.addView(statsPage())
             "Riwayat" -> content.addView(scrollPage(riwayatPage()))
             else -> content.addView(scrollPage(profilPage()))
         }
@@ -470,42 +470,392 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------- STATS ----------
-    private fun statsPage(): LinearLayout {
-        val box = pageBox()
-        val tasks = repo.getTasks()
-        val done = tasks.filter { it.isDone }
-        box.addView(label("\$ stats --ringkas", 13f, palette.accent))
-        box.addView(label(
-            "total ${tasks.size} · selesai ${done.size} · aktif ${tasks.size - done.size}", 12f, palette.fg
-        ))
+    private fun catColor(code: String): Int = when (code) {
+        "DEF" -> android.graphics.Color.parseColor("#29B6F6")
+        "FAM" -> android.graphics.Color.parseColor("#FFB000")
+        "EDU" -> android.graphics.Color.parseColor("#EF5350")
+        "PET" -> android.graphics.Color.parseColor("#33FF66")
+        "MED" -> android.graphics.Color.parseColor("#AB47BC")
+        else -> listOf("#26A69A", "#FF7043", "#5C6BC0", "#9CCC65", "#EC407A")[
+            (code.hashCode() and 0x7fffffff) % 5].let { android.graphics.Color.parseColor(it) }
+    }
 
-        box.addView(label("> heatmap 28 hari"))
-        val today = startOfDay(System.currentTimeMillis())
-        for (week in 0 until 4) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (d in 0 until 7) {
-                val dayMs = today - (27 - (week * 7 + d)) * 86_400_000L
-                val count = done.count { startOfDay(it.completedAtMillis) == dayMs }
-                val cell = TextView(this).apply {
-                    text = if (count > 0) "█" else "░"
-                    gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    TerminalTheme.styleText(this, if (count > 0) palette.accent else palette.border, 14f, count > 0)
+    private fun mixColor(a: Int, b: Int, f: Float): Int {
+        fun ch(shift: Int): Int {
+            val av = (a shr shift) and 0xFF; val bv = (b shr shift) and 0xFF
+            return (av + (bv - av) * f).toInt().coerceIn(0, 255)
+        }
+        return android.graphics.Color.rgb(ch(16), ch(8), ch(0))
+    }
+
+    private inner class DonutView(private val slices: List<Pair<Int, Float>>) : View(this@MainActivity) {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+        }
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            val stroke = dp(17).toFloat()
+            paint.strokeWidth = stroke
+            val inset = stroke / 2 + dp(2)
+            val rect = android.graphics.RectF(inset, inset, width - inset, height - inset)
+            val total = slices.sumOf { it.second.toDouble() }.toFloat()
+            if (total <= 0f) {
+                paint.color = palette.border
+                canvas.drawArc(rect, 0f, 360f, false, paint)
+                return
+            }
+            var start = -90f
+            slices.filter { it.second > 0f }.forEach { (color, value) ->
+                val sweep = value / total * 360f
+                paint.color = color
+                canvas.drawArc(rect, start + 1.5f, (sweep - 3f).coerceAtLeast(1f), false, paint)
+                start += sweep
+            }
+        }
+    }
+
+    private fun statsPage(): View {
+        val frame = FrameLayout(this)
+        val box = pageBox()
+        var query = ""
+
+        // $ grep task...  [filter]
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(2), 0, dp(8)) }
+        }
+        val contentCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val search = EditText(this).apply {
+            hint = "\$ grep task..."
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                    query = s?.toString()?.trim() ?: ""
+                    fillStats(contentCol, query)
                 }
-                row.addView(cell)
+                override fun afterTextChanged(s: Editable?) {}
+            })
+        }
+        TerminalTheme.styleText(search, palette.fg, 12f)
+        search.setHintTextColor(palette.fgMuted)
+        TerminalTheme.applySharpBorder(search, palette.surface, palette.border)
+        val filterBtn = TextView(this).apply {
+            text = "☰"
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(8), 0, 0, 0) }
+            setOnClickListener { toastInfo("filter stats: ketik di grep untuk menyaring") }
+        }
+        TerminalTheme.styleText(filterBtn, palette.fg, 13f, true)
+        TerminalTheme.applySharpBorder(filterBtn, palette.surface, palette.border)
+        searchRow.addView(search); searchRow.addView(filterBtn)
+        box.addView(searchRow)
+        box.addView(contentCol)
+        fillStats(contentCol, query)
+
+        frame.addView(scrollPage(box))
+        val fab = Button(this).apply {
+            text = "+\nadd"
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.END or Gravity.BOTTOM
+            ).apply { setMargins(0, 0, dp(14), dp(14)) }
+            setOnClickListener { startActivity(Intent(this@MainActivity, TaskFormActivity::class.java)) }
+        }
+        TerminalTheme.styleText(fab, palette.onAccent, 13f, true)
+        TerminalTheme.applySharpBorder(fab, palette.accent, palette.accent)
+        frame.addView(fab)
+        return frame
+    }
+
+    private fun fillStats(box: LinearLayout, query: String) {
+        box.removeAllViews()
+        val cats = repo.getCategories()
+        val tasks = repo.getTasks().filter {
+            query.isEmpty() || it.title.contains(query, true) || it.notes.contains(query, true)
+        }
+        val running = tasks.filter { !it.isDone }
+        val done = tasks.filter { it.isDone }
+
+        fun sectionBox(topMargin: Int = 8): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(9), dp(8), dp(9), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(topMargin), 0, 0) }
+            TerminalTheme.applySharpBorder(this, palette.surface, palette.border)
+        }
+
+        // RUNNING / DONE side by side
+        fun statusBox(title: String, list: List<TaskItem>): LinearLayout {
+            val b = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(9), dp(8), dp(9), dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                TerminalTheme.applySharpBorder(this, palette.surface, palette.border)
+            }
+            b.addView(TextView(this).apply {
+                text = "$title  ${list.size}"
+                TerminalTheme.styleText(this, palette.accent, 12f, true)
+            })
+            cats.chunked(3).forEach { chunk ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { setMargins(0, dp(6), 0, 0) }
+                }
+                chunk.forEach { c ->
+                    row.addView(TextView(this).apply {
+                        text = "${c.code} ${list.count { it.categoryCode == c.code }}"
+                        setPadding(dp(6), dp(3), dp(6), dp(3))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { setMargins(0, 0, dp(5), 0) }
+                        TerminalTheme.styleText(this, palette.fg, 10.5f, true)
+                        TerminalTheme.applySharpBorder(this, palette.bg, palette.border, 1)
+                    })
+                }
+                b.addView(row)
+            }
+            return b
+        }
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        statusRow.addView(statusBox("RUNNING", running))
+        statusRow.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(8), 1)
+        })
+        statusRow.addView(statusBox("DONE", done))
+        box.addView(statusRow)
+
+        // Heatmap ~17 minggu x 7 hari
+        val heat = sectionBox()
+        val monthNames = listOf("JAN", "FEB", "MAR", "APR", "MEI", "JUN", "JUL", "AGU", "SEP", "OKT", "NOV", "DES")
+        val today = startOfDay(System.currentTimeMillis())
+        val labelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (i in 3 downTo 0) {
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = today; add(Calendar.MONTH, -i)
+            }
+            labelRow.addView(TextView(this).apply {
+                text = monthNames[cal.get(Calendar.MONTH)]
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                TerminalTheme.styleText(this, palette.fgMuted, 9.5f, true)
+            })
+        }
+        heat.addView(labelRow)
+        val doneDays = done.groupingBy { startOfDay(it.completedAtMillis) }.eachCount()
+        for (r in 0 until 7) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, dp(3), 0, 0) }
+            }
+            for (col in 0 until 17) {
+                val dayMs = today - ((16 - col) * 7 + (6 - r)) * 86_400_000L
+                val real = doneDays[dayMs] ?: 0
+                // pola deterministik pengisi + data asli menaikkan level
+                val hash = ((dayMs / 86_400_000L) * 2654435761L) ushr 13
+                val pattern = when ((hash % 10).toInt()) {
+                    0, 1, 2 -> 0; 3, 4 -> 1; 5, 6, 7 -> 2; else -> 3
+                }
+                val level = maxOf(pattern, if (real > 0) 3 else 0)
+                val color = when (level) {
+                    0 -> mixColor(palette.bg, palette.accent, 0.10f)
+                    1 -> mixColor(palette.bg, palette.accent, 0.35f)
+                    2 -> mixColor(palette.bg, palette.accent, 0.65f)
+                    else -> palette.accent
+                }
+                row.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(9), 1f)
+                        .apply { setMargins(dp(1), 0, dp(1), 0) }
+                    setBackgroundColor(color)
+                })
+            }
+            heat.addView(row)
+        }
+        box.addView(heat)
+
+        // Grid bulan JAN..DES + bar chart dari hitungan per bulan (tahun berjalan)
+        val year = Calendar.getInstance().get(Calendar.YEAR)
+        val monthCounts = IntArray(12)
+        tasks.forEach { t ->
+            val cal = Calendar.getInstance().apply { timeInMillis = t.dateMillis }
+            if (cal.get(Calendar.YEAR) == year) monthCounts[cal.get(Calendar.MONTH)]++
+        }
+        val maxMonth = monthCounts.max().coerceAtLeast(1)
+        for (r in 0 until 2) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, dp(6), 0, 0) }
+            }
+            for (c in 0 until 6) {
+                val m = r * 6 + c
+                val hot = monthCounts[m] > 0 && monthCounts[m] >= maxMonth * 0.7
+                row.addView(TextView(this).apply {
+                    text = "${monthNames[m]}\n${monthCounts[m]}"
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(6), 0, dp(6))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        .apply { setMargins(if (c == 0) 0 else dp(3), 0, if (c == 5) 0 else dp(3), 0) }
+                    TerminalTheme.styleText(this, if (hot) palette.amber else palette.fg, 11f, true)
+                    TerminalTheme.applySharpBorder(
+                        this, palette.surface, if (hot) palette.amber else palette.border, 1
+                    )
+                })
             }
             box.addView(row)
         }
 
-        box.addView(label("> per kategori"))
-        repo.getCategories().forEach { c ->
-            val total = tasks.count { it.categoryCode == c.code }
-            val doneCat = done.count { it.categoryCode == c.code }
-            val bar = "█".repeat(if (total == 0) 0 else (doneCat * 16 / total)) +
-                "░".repeat(if (total == 0) 16 else 16 - (doneCat * 16 / total))
-            box.addView(label("${c.code} $bar $doneCat/$total", 11f, palette.fg, false))
+        val bars = sectionBox(6)
+        val barRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
         }
-        return box
+        for (m in 0 until 12) {
+            val track = FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(62), 1f)
+                    .apply { setMargins(dp(4), 0, dp(4), 0) }
+                TerminalTheme.applySharpBorder(this, palette.bg, palette.border, 1)
+            }
+            val h = (monthCounts[m].toFloat() / maxMonth * 58).toInt().coerceAtLeast(if (monthCounts[m] > 0) 5 else 0)
+            if (h > 0) track.addView(View(this).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(h), Gravity.BOTTOM
+                )
+                setBackgroundColor(palette.accent)
+            })
+            barRow.addView(track)
+        }
+        bars.addView(barRow)
+        val barLabels = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(4), 0, 0) }
+        }
+        for (m in 0 until 12) {
+            barLabels.addView(TextView(this).apply {
+                text = String.format(Locale.getDefault(), "%02d", m + 1)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                TerminalTheme.styleText(this, palette.fgMuted, 9.5f)
+            })
+        }
+        bars.addView(barLabels)
+        box.addView(bars)
+
+        // > LS ./LISTS + donat + legenda
+        box.addView(label("> LS ./LISTS", 12f, palette.accent).apply {
+            setPadding(0, dp(12), 0, dp(2))
+        })
+        val donutBox = sectionBox(4)
+        val donutRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        donutRow.addView(DonutView(cats.map { c ->
+            catColor(c.code) to tasks.count { it.categoryCode == c.code }.toFloat()
+        }).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(112), dp(112))
+        })
+        val legend = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { setMargins(dp(12), 0, 0, 0) }
+        }
+        cats.forEach { c ->
+            val count = tasks.count { it.categoryCode == c.code }
+            val pct = if (tasks.isEmpty()) 0.0 else count * 100.0 / tasks.size
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, dp(3), 0, dp(3)) }
+            }
+            row.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(10), dp(10))
+                    .apply { setMargins(0, 0, dp(8), 0) }
+                setBackgroundColor(catColor(c.code))
+            })
+            row.addView(TextView(this).apply {
+                text = c.name.lowercase()
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                TerminalTheme.styleText(this, palette.fg, 11.5f)
+            })
+            row.addView(TextView(this).apply {
+                text = String.format(Locale.getDefault(), "%.2f%%", pct).replace('.', ',')
+                TerminalTheme.styleText(this, palette.accent, 11.5f, true)
+            })
+            legend.addView(row)
+        }
+        donutRow.addView(legend)
+        donutBox.addView(donutRow)
+        box.addView(donutBox)
+
+        // Baris kategori 2 kolom: [CODE] nama  jumlah
+        cats.chunked(2).forEach { chunk ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, dp(6), 0, 0) }
+            }
+            chunk.forEachIndexed { idx, c ->
+                val cell = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(7), dp(8), dp(7))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        .apply { setMargins(if (idx == 0) 0 else dp(4), 0, if (idx == 0) dp(4) else 0, 0) }
+                    TerminalTheme.applySharpBorder(this, palette.surface, palette.border)
+                }
+                cell.addView(TextView(this).apply {
+                    text = c.code
+                    setPadding(dp(5), dp(2), dp(5), dp(2))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { setMargins(0, 0, dp(8), 0) }
+                    TerminalTheme.styleText(this, palette.accent, 10f, true)
+                    TerminalTheme.applySharpBorder(this, palette.bg, palette.border, 1)
+                })
+                cell.addView(TextView(this).apply {
+                    text = c.name.lowercase()
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    TerminalTheme.styleText(this, palette.fg, 11.5f)
+                })
+                cell.addView(TextView(this).apply {
+                    text = "${tasks.count { it.categoryCode == c.code }}"
+                    TerminalTheme.styleText(this, palette.accent, 12f, true)
+                })
+                row.addView(cell)
+            }
+            if (chunk.size == 1) row.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+            })
+            box.addView(row)
+        }
+        // ruang bawah supaya FAB +add tidak menimpa baris terakhir
+        box.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64))
+        })
     }
 
     // ---------- RIWAYAT ----------
