@@ -875,7 +875,8 @@ class MainActivity : AppCompatActivity() {
         renderPage()
     }
 
-    // ---------- MATRIKS EISENHOWER ----------
+    // ---------- MATRIKS EISENHOWER (sesuai mockup) ----------
+
     private fun quadrantOf(t: TaskItem): Int {
         if (t.quadrant in 1..4) return t.quadrant
         val important = t.priority >= 2 || t.pinned
@@ -893,40 +894,57 @@ class MainActivity : AppCompatActivity() {
         val frame = FrameLayout(this)
         val box = pageBox()
         val idLocale = Locale("id", "ID")
-        box.addView(topBar("\$ matrix --eisenhower", emptyList()))
 
-        val tasks = repo.getTasks().sortedWith(
-            compareBy({ it.isDone }, { if (it.dateMillis > 0) it.dateMillis else Long.MAX_VALUE })
-        )
-        val byQuad = tasks.groupBy { quadrantOf(it) }
-        data class Quad(val n: Int, val roman: String, val title: String, val action: String, val color: Int)
+        // ~/matrix --eisenhower (mockup pakai ~/, bukan $)
+        box.addView(topBar("~/matrix --eisenhower", emptyList()))
+
+        data class Quad(val n: Int, val roman: String, val action: String, val desc: String, val color: Int)
         val quads = listOf(
-            Quad(1, "I", "Urgent & Important", "kerjakan", android.graphics.Color.parseColor("#FF5555")),
-            Quad(2, "II", "Not Urgent & Important", "jadwalkan", palette.amber),
-            Quad(3, "III", "Urgent & Unimportant", "delegasikan", android.graphics.Color.parseColor("#4DA3FF")),
-            Quad(4, "IV", "Not Urgent & Unimportant", "tunda", android.graphics.Color.parseColor("#2ECC71"))
+            Quad(1, "I", "kerjakan", "urgent & penting", android.graphics.Color.parseColor("#FF5555")),
+            Quad(2, "II", "jadwalkan", "tidak urgent & penting", palette.amber),
+            Quad(3, "III", "delegasikan", "urgent & tidak penting", android.graphics.Color.parseColor("#4DA3FF")),
+            Quad(4, "IV", "tunda / hapus", "tidak urgent & tidak penting", android.graphics.Color.parseColor("#2ECC71"))
         )
 
-        // Ringkasan hitungan terbuka per kuadran.
-        val summary = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, dp(8)) }
+        // Legenda mockup: I kerjakan · II jadwalkan · III delegasikan · IV tunda / hapus — tap [ ] buat centang task.
+        val legend = android.text.SpannableStringBuilder()
+        fun appendColored(s: String, color: Int, bold: Boolean = false) {
+            val start = legend.length
+            legend.append(s)
+            legend.setSpan(ForegroundColorSpan(color), start, legend.length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (bold) legend.setSpan(StyleSpan(Typeface.BOLD), start, legend.length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         quads.forEachIndexed { i, q ->
-            val open = (byQuad[q.n] ?: emptyList()).count { !it.isDone }
-            summary.addView(TextView(this).apply {
-                text = "${q.roman} $open"
-                gravity = Gravity.CENTER
-                setPadding(dp(2), dp(5), dp(2), dp(5))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    .apply { setMargins(0, 0, if (i == 3) 0 else dp(4), 0) }
-                TerminalTheme.styleText(this, q.color, 11f, true)
-                TerminalTheme.applySharpBorder(this, palette.surface, q.color, dp(1))
-            })
+            if (i > 0) appendColored(" · ", palette.fgMuted)
+            appendColored(q.roman, q.color, true)
+            appendColored(" ${q.action}", palette.fg)
         }
-        box.addView(summary)
+        appendColored(" — tap ", palette.fgMuted)
+        appendColored("[ ]", palette.amber, true)
+        appendColored(" buat centang task.", palette.fgMuted)
+        box.addView(TextView(this).apply {
+            text = legend
+            setLineSpacing(0f, 1.35f)
+            setPadding(dp(1), 0, dp(1), dp(8))
+            TerminalTheme.styleText(this, palette.fg, 10.5f, false)
+        })
+
+        fun toggleDone(t: TaskItem) {
+            val updated = t.copy(
+                isDone = !t.isDone,
+                completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
+            )
+            repo.upsertTask(updated)
+            if (updated.isDone) AlarmScheduler.cancel(this, updated)
+            else AlarmScheduler.schedule(this, updated)
+            toastInfo(if (updated.isDone) "[x] ${t.title} selesai" else "[ ] ${t.title} aktif lagi")
+            renderPage()
+        }
+
+        val tasks = repo.getTasks()
+        val byQuad = tasks.groupBy { quadrantOf(it) }
 
         for (r in 0 until 2) {
             val row = LinearLayout(this).apply {
@@ -937,14 +955,21 @@ class MainActivity : AppCompatActivity() {
             }
             for (c in 0 until 2) {
                 val q = quads[r * 2 + c]
+                val items = (byQuad[q.n] ?: emptyList()).sortedWith(
+                    compareBy({ it.isDone }, { !it.pinned },
+                        { if (it.dateMillis > 0) it.dateMillis else Long.MAX_VALUE })
+                )
+
+                // Kotak netral ala mockup; warna cuma di badge + judul, bukan border seluruh sel.
                 val cell = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    minimumHeight = dp(180)
-                    setPadding(dp(7), dp(7), dp(7), dp(7))
+                    minimumHeight = dp(150)
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                         .apply { setMargins(0, 0, if (c == 1) 0 else dp(6), 0) }
-                    TerminalTheme.applySharpBorder(this, palette.surface, q.color, dp(1))
+                    TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
                 }
+
                 val headRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -958,26 +983,29 @@ class MainActivity : AppCompatActivity() {
                     TerminalTheme.applySharpBorder(this, q.color, q.color, dp(1))
                 })
                 headRow.addView(TextView(this).apply {
-                    text = q.title
-                    setPadding(dp(5), 0, 0, 0)
+                    text = q.action.uppercase()
+                    setPadding(dp(6), 0, 0, 0)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    TerminalTheme.styleText(this, q.color, 10f, true)
+                    TerminalTheme.styleText(this, q.color, 10.5f, true)
+                })
+                headRow.addView(TextView(this).apply {
+                    text = items.size.toString()
+                    TerminalTheme.styleText(this, palette.amber, 11f, true)
                 })
                 cell.addView(headRow)
                 cell.addView(TextView(this).apply {
-                    text = "// ${q.action}"
+                    text = "// ${q.desc}"
                     setPadding(0, dp(2), 0, dp(5))
                     TerminalTheme.styleText(this, palette.fgMuted, 9f, false)
                 })
-                val items = byQuad[q.n] ?: emptyList()
-                if (items.isEmpty()) cell.addView(TextView(this).apply {
-                    text = "kosong"
-                    TerminalTheme.styleText(this, palette.fgMuted, 10f, false)
-                })
-                items.forEach { t ->
+                cell.addView(dashedLine(palette.border))
+
+                if (items.isEmpty()) {
+                    cell.addView(nsHint("kosong."))
+                } else items.forEach { t ->
                     val taskRow = LinearLayout(this).apply {
                         orientation = LinearLayout.HORIZONTAL
-                        setPadding(0, dp(3), 0, dp(3))
+                        setPadding(0, dp(5), 0, dp(4))
                         setOnClickListener {
                             startActivity(
                                 Intent(this@MainActivity, TaskFormActivity::class.java)
@@ -987,12 +1015,11 @@ class MainActivity : AppCompatActivity() {
                     }
                     taskRow.addView(TextView(this).apply {
                         text = if (t.isDone) "[x]" else "[ ]"
-                        gravity = Gravity.CENTER
-                        minWidth = dp(28); minHeight = dp(28)
-                        TerminalTheme.styleText(
-                            this, if (t.isDone) palette.amber else q.color, 12f, true
-                        )
-                        setOnClickListener { toggleTaskDone(t) }
+                        minWidth = dp(26)
+                        setPadding(0, 0, dp(4), 0)
+                        isClickable = true
+                        TerminalTheme.styleText(this, if (t.isDone) palette.amber else q.color, 11f, true)
+                        setOnClickListener { toggleDone(t) }
                     })
                     val texts = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
@@ -1000,19 +1027,27 @@ class MainActivity : AppCompatActivity() {
                     }
                     texts.addView(TextView(this).apply {
                         text = t.title
-                        if (t.isDone) paintFlags =
-                            paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
-                        TerminalTheme.styleText(
-                            this, if (t.isDone) palette.fgMuted else palette.fg, 11f, false
-                        )
+                        maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        TerminalTheme.styleText(this, if (t.isDone) palette.fgMuted else palette.fg, 11f, false)
+                        if (t.isDone) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
                     })
                     if (t.dateMillis > 0) texts.addView(TextView(this).apply {
-                        text = SimpleDateFormat(
-                            if (t.timeHour >= 0) "d MMM, HH:mm" else "d MMM", idLocale
-                        ).format(Date(t.dateMillis))
-                        TerminalTheme.styleText(
-                            this, android.graphics.Color.parseColor("#4DA3FF"), 9.5f, false
+                        val sb = android.text.SpannableStringBuilder(
+                            SimpleDateFormat("d MMM", idLocale).format(Date(t.dateMillis))
                         )
+                        sb.setSpan(ForegroundColorSpan(palette.fgMuted), 0, sb.length,
+                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        if (t.timeHour >= 0) {
+                            sb.append(" · ")
+                            val tStart = sb.length
+                            sb.append(String.format(Locale.getDefault(), "%02d:%02d", t.timeHour, t.timeMinute))
+                            sb.setSpan(ForegroundColorSpan(palette.amber), tStart, sb.length,
+                                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                        text = sb
+                        setPadding(0, dp(1), 0, 0)
+                        TerminalTheme.styleText(this, palette.fgMuted, 9.5f, false)
                     })
                     taskRow.addView(texts)
                     cell.addView(taskRow)
@@ -1021,6 +1056,7 @@ class MainActivity : AppCompatActivity() {
             }
             box.addView(row)
         }
+
         box.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64))
         })
