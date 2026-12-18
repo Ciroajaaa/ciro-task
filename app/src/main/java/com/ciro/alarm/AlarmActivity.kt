@@ -50,9 +50,9 @@ class AlarmActivity : AppCompatActivity() {
         }
 
         val repo = TaskRepository(this)
-        // Layar alarm selalu terminal gelap seperti mockup, apa pun tema app
-        // (tema putih bikin alarm bunyi tampil putih, bukan mockup).
-        val palette = TerminalTheme.palette(TerminalThemeMode.DARK_GREEN)
+        // Layar alarm mengikuti tema app yang dipilih (sengaja, jangan dipaksa gelap).
+        val themeMode = repo.getThemeMode()
+        val palette = TerminalTheme.palette(themeMode)
         TerminalTheme.applySystemBars(window, palette)
         // Mesin asli tidak membawa extras: tampilkan task pengingat
         // aktif yang jatuh temponya paling dekat.
@@ -295,7 +295,9 @@ class AlarmActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             background = dashedBox(
-                Color.parseColor("#2A1E05"), palette.amber)
+                Color.parseColor(
+                    if (themeMode == TerminalThemeMode.LIGHT) "#FFF3D6" else "#2A1E05"
+                ), palette.amber)
             setOnClickListener { stopAlarm(); finish() }
         }
         root.addView(btnStop)
