@@ -52,8 +52,9 @@ class DashedLineView(ctx: android.content.Context, private val vertical: Boolean
  * Kartu task gaya mockup terminal + aksi geser:
  * - geser kanan penuh (>55% lebar) = auto selesai
  * - geser kiri penuh = hapus (undo di Snackbar pemanggil)
- * - geser separuh = berhenti terbuka, muncul 2 pilihan tiap sisi
- *   kanan: [SELESAI][TANGGAL]  kiri: [PIN][HAPUS] (+ label tidak-dilakukan via long-press PIN? tidak, PIN saja)
+ * - geser separuh = berhenti terbuka, muncul tombol sesuai slot Profil
+ *   (kanan 2 slot, kiri 3 slot; default kanan selesai+tanggal,
+ *    kiri wontdo+pin+hapus; slot kosong disembunyikan)
  * - tap kartu = edit, tap [ ] = selesai, tap subtask = toggle subtask
  */
 class TaskAdapter(
@@ -126,7 +127,7 @@ class TaskAdapter(
         fun actionBtn(label: String): TextView = TextView(ctx).apply {
             text = label
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 68), ViewGroup.LayoutParams.MATCH_PARENT)
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 62), ViewGroup.LayoutParams.MATCH_PARENT)
         }
         val leftActions = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -143,8 +144,9 @@ class TaskAdapter(
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END
             )
+            addView(actionBtn("[SKIP]"))
             addView(actionBtn("[PIN]"))
-            addView(actionBtn("[rm]\nHAPUS"))
+            addView(actionBtn("[DEL]"))
         }
 
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -325,24 +327,59 @@ class TaskAdapter(
         }
         h.subsWrap.visibility = if (item.subtasks.isEmpty()) View.GONE else View.VISIBLE
 
-        // tombol aksi separuh-geser
-        fun styleAction(tv: TextView, color: Int, bg: Int) {
-            TerminalTheme.styleText(tv, color, 10f, true)
-            TerminalTheme.applySharpBorder(tv, bg, palette.border, dp(ctx, 1))
+        // Tombol aksi separuh-geser mengikuti slot di Profil (aksi --geser),
+        // tersimpan di prefs ciro_task_settings sebagai swipe_right_0..1 dan
+        // swipe_left_0..2. Slot "none" disembunyikan. Label/warna persis mockup
+        // (.sw-act-* dan SWIPE_ACT). Geser penuh tetap selesai/hapus.
+        val swipePrefs = ctx.getSharedPreferences("ciro_task_settings", android.content.Context.MODE_PRIVATE)
+        fun swipeSlot(side: String, index: Int, default: String): String =
+            swipePrefs.getString("swipe_${side}_$index", default) ?: default
+        fun runSwipeAction(action: String) {
+            closeCard(h)
+            when (action) {
+                "selesai" -> onSwipeComplete(item)
+                "tanggal" -> onEditClick(item)
+                "pin" -> onPin(item)
+                "wontdo" -> onWontDo(item)
+                "hapus" -> onSwipeDelete(item)
+            }
         }
-        val l0 = h.leftActions.getChildAt(0) as TextView
-        val l1 = h.leftActions.getChildAt(1) as TextView
-        val r0 = h.rightActions.getChildAt(0) as TextView
-        val r1 = h.rightActions.getChildAt(1) as TextView
-        styleAction(l0, palette.onAccent, palette.accent)
-        styleAction(l1, palette.fg, palette.surfaceAlt)
-        styleAction(r0, palette.fg, palette.surfaceAlt)
-        styleAction(r1, palette.onAccent, palette.danger)
-        l0.setOnClickListener { closeCard(h); onSwipeComplete(item) }
-        l1.setOnClickListener { closeCard(h); onEditClick(item) }
-        r0.setOnClickListener { closeCard(h); onPin(item) }
-        r0.setOnLongClickListener { closeCard(h); onWontDo(item); true }
-        r1.setOnClickListener { closeCard(h); onSwipeDelete(item) }
+        fun configureSwipeActions(container: LinearLayout, actions: List<String>) {
+            for (i in 0 until container.childCount) {
+                val tv = container.getChildAt(i) as TextView
+                val action = actions.getOrNull(i) ?: "none"
+                if (action == "none") {
+                    tv.visibility = View.GONE
+                    tv.setOnClickListener(null)
+                    continue
+                }
+                tv.visibility = View.VISIBLE
+                val (label, bg, fg) = when (action) {
+                    "selesai" -> Triple("[x]\nSelesai", 0xFF22C55E.toInt(), 0xFF04150A.toInt())
+                    "tanggal" -> Triple("[TGL]\nTanggal", 0xFFFFB000.toInt(), 0xFF191200.toInt())
+                    "pin" -> Triple("[PIN]\nPin", 0xFF00A8CC.toInt(), 0xFF02141A.toInt())
+                    "wontdo" -> Triple("[SKIP]\nTidak Akan Dilakukan", 0xFF3F4A3F.toInt(), 0xFFE6F2E6.toInt())
+                    else -> Triple("[DEL]\nHapus", 0xFFE5484D.toInt(), 0xFFFFFFFF.toInt())
+                }
+                tv.text = label
+                TerminalTheme.styleText(tv, fg, 9f, true)
+                TerminalTheme.applySharpBorder(tv, bg, palette.border, dp(ctx, 1))
+                tv.setOnClickListener { runSwipeAction(action) }
+                tv.setOnLongClickListener(null)
+            }
+        }
+        configureSwipeActions(
+            h.leftActions,
+            listOf(swipeSlot("right", 0, "selesai"), swipeSlot("right", 1, "tanggal"))
+        )
+        configureSwipeActions(
+            h.rightActions,
+            listOf(
+                swipeSlot("left", 0, "wontdo"),
+                swipeSlot("left", 1, "pin"),
+                swipeSlot("left", 2, "hapus")
+            )
+        )
 
         attachSwipe(h, item)
     }
@@ -453,10 +490,16 @@ class TaskAdapter(
                             h.card.animate().translationX(-w).setDuration(160)
                                 .withEndAction { onSwipeDelete(item) }.start()
                         }
-                        tx > dp(v.context, 48) ->
-                            h.card.animate().translationX(dp(v.context, 136).toFloat()).setDuration(160).start()
-                        tx < -dp(v.context, 48) ->
-                            h.card.animate().translationX(-dp(v.context, 136).toFloat()).setDuration(160).start()
+                        tx > dp(v.context, 48) -> {
+                            val openPx = visibleSwipeWidth(h.leftActions, v.context)
+                            if (openPx > 0) h.card.animate().translationX(openPx.toFloat()).setDuration(160).start()
+                            else closeCard(h)
+                        }
+                        tx < -dp(v.context, 48) -> {
+                            val openPx = visibleSwipeWidth(h.rightActions, v.context)
+                            if (openPx > 0) h.card.animate().translationX(-openPx.toFloat()).setDuration(160).start()
+                            else closeCard(h)
+                        }
                         else -> closeCard(h)
                     }
                     v.parent?.requestDisallowInterceptTouchEvent(false)
@@ -480,6 +523,14 @@ class TaskAdapter(
                 else -> false
             }
         }
+    }
+
+    private fun visibleSwipeWidth(container: LinearLayout, ctx: android.content.Context): Int {
+        var count = 0
+        for (i in 0 until container.childCount) {
+            if (container.getChildAt(i).visibility == View.VISIBLE) count++
+        }
+        return dp(ctx, 62 * count)
     }
 
     private fun dp(ctx: android.content.Context, v: Int): Int =

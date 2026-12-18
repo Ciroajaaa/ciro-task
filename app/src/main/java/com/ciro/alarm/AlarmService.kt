@@ -7,11 +7,15 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.ciro.alarm.data.TaskItem
@@ -23,6 +27,8 @@ import java.util.Locale
 
 class AlarmService : Service() {
     private var mediaPlayer: MediaPlayer? = null
+    private var toneGenerator: ToneGenerator? = null
+    private var toneHandler: Handler? = null
     private var screenWakeLock: PowerManager.WakeLock? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -51,6 +57,10 @@ class AlarmService : Service() {
         val task = if (isTest) null
             else repo.getTasks().firstOrNull { it.id == taskId }
         val settings = getSharedPreferences("ciro_task_settings", Context.MODE_PRIVATE)
+        // Jenis pemberitahuan (Profil > NOTIF): notif biasa + popup layar
+        // penuh, dua-duanya default ON dan bisa dimatikan sendiri-sendiri.
+        val notifNormal = settings.getBoolean("notif_normal", true)
+        val notifPopup = settings.getBoolean("notif_popup", true)
         val showDetail = (settings.getString("notif_detail", "show") ?: "show") == "show"
         val sticky = settings.getBoolean("notif_sticky", true)
         val btn1 = settings.getString("notif_btn1", "Selesai") ?: "Selesai"
@@ -67,31 +77,52 @@ class AlarmService : Service() {
             else -> "// task pemicu alarm ini sudah tidak ada"
         }
 
+        // Ketuk notif: popup ON membuka layar alarm, popup OFF cukup
+        // membuka aplikasi (tidak ada layar penuh).
+        val contentPi = if (notifPopup) fullScreenPi else PendingIntent.getActivity(
+            this, 2002,
+            Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val builder = NotificationCompat.Builder(this, "ciro_alarm_channel")
             .setSmallIcon(R.drawable.ic_stat_alarm)
             .setColor(0xFFFFB000.toInt())
-            .setContentTitle(title)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setContentIntent(fullScreenPi)
-            .setFullScreenIntent(fullScreenPi, true)
-            .setOngoing(sticky)
+            .setContentIntent(contentPi)
             .setAutoCancel(false)
-        if (showDetail) {
-            builder.setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-        }
-        // Tombol 1 / tombol 2 dari pengaturan Profil > NOTIF.
-        // Label sama di dua slot cukup tampil sekali.
-        listOf(btn1, btn2).distinct().forEachIndexed { i, label ->
-            builder.addAction(0, label, actionPi(label, i, taskId, isTest))
+        // Popup OFF = tanpa full-screen intent sama sekali.
+        if (notifPopup) builder.setFullScreenIntent(fullScreenPi, true)
+        if (notifNormal) {
+            builder.setContentTitle(title)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setOngoing(sticky)
+            if (showDetail) {
+                builder.setContentText(text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            }
+            // Tombol 1 / tombol 2 dari pengaturan Profil > NOTIF.
+            // Label sama di dua slot cukup tampil sekali.
+            listOf(btn1, btn2).distinct().forEachIndexed { i, label ->
+                builder.addAction(0, label, actionPi(label, i, taskId, isTest))
+            }
+        } else {
+            // Notif biasa OFF: foreground service tetap wajib punya notif,
+            // jadi tampilkan yang paling minimal dan senyap, tanpa tombol.
+            // Suara alarm (dan popup kalau ON) tetap jalan seperti biasa.
+            builder.setContentTitle("CiroTask")
+                .setContentText("// alarm bunyi")
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setSilent(true)
+                .setOngoing(true)
         }
         val notification = builder.build()
 
         startForeground(1, notification)
-        wakeUpScreen()
+        if (notifPopup) wakeUpScreen()
         startAlarmSound()
-        startActivity(fullScreenIntent)
+        if (notifPopup) startActivity(fullScreenIntent)
 
         return START_STICKY
     }
@@ -162,21 +193,78 @@ class AlarmService : Service() {
         ).apply { acquire(30_000L) }
     }
 
+    /**
+     * Suara mengikuti pilihan Profil > suara (sound_sel), sesuai janji teks
+     * di Profil: nada terpilih dipakai pas alarm bunyi, berulang sampai
+     * SELESAI / snooze / dimatikan. Mesin alarm aslinya tidak berubah:
+     * foreground service, full-screen intent, wake lock, USAGE_ALARM.
+     * "none" = senyap (layar tetap bangun). Nada sintesis (pop/acclivity/
+     * alarm/beep/bell) diulang pakai ToneGenerator sama seperti preview.
+     * Kalau file impor/bawaan gagal diputar, jatuh ke nada alarm bawaan
+     * sistem supaya alarm tidak pernah diam karena file rusak.
+     */
     private fun startAlarmSound() {
-        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        mediaPlayer = MediaPlayer().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
+        val settings = getSharedPreferences("ciro_task_settings", Context.MODE_PRIVATE)
+        when (val sel = settings.getString("sound_sel", "pop") ?: "pop") {
+            "none" -> Unit
+            "bawaan" -> playUriLooping(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             )
-            setDataSource(this@AlarmService, uri)
-            isLooping = true
-            prepare()
-            start()
+            "custom" -> playUriLooping(
+                settings.getString("sound_custom_uri", null)?.let { Uri.parse(it) }
+            )
+            else -> playToneLooping(sel)
         }
+    }
+
+    private fun playUriLooping(uri: Uri?) {
+        val fallback = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        fun tryPlay(u: Uri?): Boolean {
+            if (u == null) return false
+            return runCatching {
+                mediaPlayer = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    setDataSource(this@AlarmService, u)
+                    isLooping = true
+                    prepare()
+                    start()
+                }
+                true
+            }.getOrDefault(false)
+        }
+        if (!tryPlay(uri) && uri != fallback) tryPlay(fallback)
+    }
+
+    private fun playToneLooping(id: String) {
+        val (tone, durMs) = when (id) {
+            "pop" -> ToneGenerator.TONE_PROP_BEEP to 400
+            "acclivity" -> ToneGenerator.TONE_PROP_ACK to 500
+            "alarm" -> ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD to 1200
+            "beep" -> ToneGenerator.TONE_PROP_BEEP2 to 900
+            else -> ToneGenerator.TONE_PROP_PROMPT to 600
+        }
+        val gen = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull()
+        if (gen == null) {
+            playUriLooping(null)
+            return
+        }
+        toneGenerator = gen
+        val handler = Handler(Looper.getMainLooper())
+        toneHandler = handler
+        val repeat = object : Runnable {
+            override fun run() {
+                runCatching { gen.startTone(tone, durMs) }
+                handler.postDelayed(this, durMs + 350L)
+            }
+        }
+        handler.post(repeat)
     }
 
     private fun createChannel() {
@@ -195,7 +283,12 @@ class AlarmService : Service() {
     }
 
     override fun onDestroy() {
-        mediaPlayer?.stop()
+        toneHandler?.removeCallbacksAndMessages(null)
+        toneHandler = null
+        runCatching { toneGenerator?.stopTone() }
+        toneGenerator?.release()
+        toneGenerator = null
+        runCatching { mediaPlayer?.stop() }
         mediaPlayer?.release()
         mediaPlayer = null
         if (screenWakeLock?.isHeld == true) screenWakeLock?.release()

@@ -1888,6 +1888,8 @@ class MainActivity : AppCompatActivity() {
 
         // ----- NOTIF --PEMBERITAHUAN -----
         val notifBody = collapsibleSection(box, "notif", "notif --pemberitahuan", "android")
+        var notifNormal = prefs.getBoolean("notif_normal", true)
+        var notifPopup = prefs.getBoolean("notif_popup", true)
         var notifDetail = prefs.getString("notif_detail", "show") ?: "show"
         var notifSticky = prefs.getBoolean("notif_sticky", true)
         var notifBtn1 = prefs.getString("notif_btn1", "Selesai") ?: "Selesai"
@@ -2002,6 +2004,11 @@ class MainActivity : AppCompatActivity() {
         notifCard.addView(notifActions)
         shade.addView(notifCard)
         notifBody.addView(shade)
+        val notifOffNote = label("", 10.5f, palette.fgMuted, false).apply {
+            visibility = View.GONE
+            setPadding(0, 0, 0, dp(10))
+        }
+        notifBody.addView(notifOffNote)
 
         val notifBox = setBox()
         val stickySwitch = TextView(this).apply {
@@ -2009,7 +2016,41 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(18))
         }
         val stickyHint = nsHint("")
+        val kindHint = nsHint("")
+        val kindSwitches = mutableListOf<Pair<TextView, () -> Boolean>>()
         fun renderNotifPreview() {
+            // Jenis pemberitahuan: preview shade hilang kalau notif biasa OFF.
+            shade.visibility = if (notifNormal) View.VISIBLE else View.GONE
+            notifOffNote.visibility = if (notifNormal) View.GONE else View.VISIBLE
+            notifOffNote.text = "// notif biasa OFF — alarm tetap bunyi" +
+                if (notifPopup) " dan popup layar penuh tetap muncul."
+                else ", tanpa notif dan tanpa popup."
+            kindHint.text = android.text.SpannableString(
+                "// " + when {
+                    notifNormal && notifPopup ->
+                        "notif di bilah status + popup layar penuh, dua-duanya muncul."
+                    notifNormal ->
+                        "cuma notif di bilah status, tanpa popup layar penuh."
+                    notifPopup ->
+                        "cuma popup layar penuh, tanpa notif di bilah status."
+                    else -> "alarm cuma bunyi, tanpa notif dan tanpa popup."
+                }
+            ).apply {
+                setSpan(android.text.style.ForegroundColorSpan(palette.amber), 0, 2,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            kindSwitches.forEach { (sw, get) ->
+                val on = get()
+                sw.text = if (on) "ON" else "OFF"
+                TerminalTheme.styleText(
+                    sw, if (on) palette.onAccent else palette.fgMuted, 9.3f, true
+                )
+                TerminalTheme.applySharpBorder(
+                    sw,
+                    if (on) palette.accent else android.graphics.Color.TRANSPARENT,
+                    if (on) palette.accent else palette.border, dp(1)
+                )
+            }
             notifDetailTv.visibility = if (notifDetail == "show") View.VISIBLE else View.GONE
             action1.text = notifBtn1
             action2.text = notifBtn2
@@ -2033,6 +2074,50 @@ class MainActivity : AppCompatActivity() {
                 if (notifSticky) palette.accent else palette.border, dp(1)
             )
         }
+        notifBox.addView(nsLabel("Jenis Pemberitahuan").apply { setPadding(0, 0, 0, dp(5)) })
+        fun kindRow(
+            title: String, get: () -> Boolean, toggle: () -> Unit
+        ): LinearLayout {
+            val sw = TextView(this).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(18))
+            }
+            kindSwitches.add(sw to get)
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 0, dp(5)) }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = 2f * resources.displayMetrics.density
+                    setColor(palette.surfaceAlt)
+                    setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
+                }
+                setOnClickListener { toggle(); renderNotifPreview() }
+                addView(TextView(this@MainActivity).apply {
+                    text = title
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+                    )
+                    TerminalTheme.styleText(this, palette.fg, 12.2f, true)
+                })
+                addView(sw)
+            }
+        }
+        notifBox.addView(kindRow("Notif Biasa", { notifNormal }) {
+            notifNormal = !notifNormal
+            prefs.edit().putBoolean("notif_normal", notifNormal).apply()
+            toastInfo(if (notifNormal) "Notif biasa: ON" else "Notif biasa: OFF")
+        })
+        notifBox.addView(kindRow("Popup Layar Penuh", { notifPopup }) {
+            notifPopup = !notifPopup
+            prefs.edit().putBoolean("notif_popup", notifPopup).apply()
+            toastInfo(if (notifPopup) "Popup layar penuh: ON" else "Popup layar penuh: OFF")
+        })
+        notifBox.addView(kindHint)
         notifBox.addView(nsLabel("Rincian Notifikasi").apply { setPadding(0, 0, 0, dp(5)) })
         val detailRow = FlowLayout(this)
         detailRow.addView(pickChip("Tampilkan", notifDetail == "show") {
