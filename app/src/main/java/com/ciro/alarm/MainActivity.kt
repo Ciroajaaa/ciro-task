@@ -436,36 +436,44 @@ class MainActivity : AppCompatActivity() {
         entries.forEach { (code, count, name) ->
             val active = code == currentCat
             val tv = TextView(this).apply {
-                // 3 baris seperti mockup: EDU / 2 / BELAJAR
-                val head = "$code\n$count"
-                text = android.text.SpannableString("$head\n$name").apply {
-                    setSpan(
-                        android.text.style.RelativeSizeSpan(0.72f),
-                        head.length + 1, length,
-                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
+                // 3 baris seperti mockup: kode aksen terang, angka fg, nama redup
+                text = android.text.SpannableString("$code\n$count\n$name").apply {
+                    val countStart = code.length + 1
+                    val nameStart = countStart + count.toString().length + 1
+                    setSpan(android.text.style.ForegroundColorSpan(palette.accent), 0, code.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(android.text.style.RelativeSizeSpan(1.15f), 0, code.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(android.text.style.ForegroundColorSpan(palette.fg), countStart, nameStart - 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(android.text.style.ForegroundColorSpan(palette.fgMuted), nameStart, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(android.text.style.RelativeSizeSpan(0.78f), nameStart, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
-                setLineSpacing(0f, 0.9f)
-                setPadding(dp(8), dp(5), dp(8), dp(5))
+                setLineSpacing(0f, 1.05f)
+                minWidth = dp(92)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, dp(5), 0) }
+                ).apply { setMargins(0, 0, dp(6), 0) }
                 setOnClickListener { currentCat = code; renderChips(); refreshTaskRows() }
             }
-            TerminalTheme.styleText(tv, if (active) palette.accent else palette.fgMuted, 11f, active)
+            TerminalTheme.styleText(tv, palette.fg, 12f, true)
             TerminalTheme.applySharpBorder(
                 tv, if (active) palette.accentSoft else palette.surface,
-                if (active) palette.accent else palette.border, if (active) 3 else 2
+                if (active) palette.accent else palette.border, if (active) dp(3) else 2
             )
             row.addView(tv)
         }
         val cfg = TextView(this).apply {
-            text = "CFG\n⚙\nKELOLA"
-            setLineSpacing(0f, 0.9f)
-            setPadding(dp(8), dp(5), dp(8), dp(5))
+            text = android.text.SpannableString("CFG\n⚙\nKELOLA").apply {
+                setSpan(android.text.style.ForegroundColorSpan(palette.accent), 0, 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.RelativeSizeSpan(1.15f), 0, 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.ForegroundColorSpan(palette.fgMuted), 6, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.RelativeSizeSpan(0.78f), 6, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            setLineSpacing(0f, 1.05f)
+            minWidth = dp(92)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
             setOnClickListener { page = "Profil"; renderAll() }
         }
-        TerminalTheme.styleText(cfg, palette.fgMuted, 10f, false)
+        TerminalTheme.styleText(cfg, palette.fg, 12f, true)
         TerminalTheme.applySharpBorder(cfg, palette.surface, palette.border)
         row.addView(cfg)
     }
