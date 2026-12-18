@@ -22,7 +22,19 @@ data class TerminalPalette(
 )
 
 object TerminalTheme {
-    val mono: Typeface = Typeface.MONOSPACE
+    // JetBrains Mono asli seperti mockup (res/font), bukan monospace bawaan Android.
+    private var cachedMono: Typeface? = null
+    private var cachedMonoBold: Typeface? = null
+
+    fun mono(ctx: android.content.Context): Typeface =
+        cachedMono ?: try {
+            ctx.resources.getFont(com.ciro.alarm.R.font.jetbrains_mono).also { cachedMono = it }
+        } catch (e: Exception) { Typeface.MONOSPACE }
+
+    fun monoBold(ctx: android.content.Context): Typeface =
+        cachedMonoBold ?: try {
+            ctx.resources.getFont(com.ciro.alarm.R.font.jetbrains_mono_bold).also { cachedMonoBold = it }
+        } catch (e: Exception) { Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
 
     // Palet mengikuti mockup: blok aktif = permukaan gelap + teks aksen,
     // bukan blok hijau terang penuh yang mendominasi layar.
@@ -62,7 +74,7 @@ object TerminalTheme {
         }
 
     fun styleText(tv: TextView, color: Int, sizeSp: Float = 12f, bold: Boolean = false) {
-        tv.typeface = if (bold) Typeface.create(mono, Typeface.BOLD) else mono
+        tv.typeface = if (bold) monoBold(tv.context) else mono(tv.context)
         tv.setTextColor(color)
         tv.textSize = sizeSp
         tv.includeFontPadding = false
