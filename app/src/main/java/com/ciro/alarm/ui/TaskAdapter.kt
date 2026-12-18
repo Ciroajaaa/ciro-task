@@ -102,6 +102,7 @@ class TaskAdapter(
         val recurTv: TextView,
         val editTv: TextView,
         val metaTv: TextView,
+        val meta2Tv: TextView,
         val noteTv: TextView,
         val subsWrap: LinearLayout,
         val subsLine: DashedLineView,
@@ -170,6 +171,7 @@ class TaskAdapter(
         }
         val titleTv = TextView(ctx)
         val metaTv = TextView(ctx).apply { setPadding(0, dp(ctx, 2), 0, 0) }
+        val meta2Tv = TextView(ctx).apply { setPadding(0, dp(ctx, 2), 0, 0) }
         val noteTv = TextView(ctx).apply { setPadding(0, dp(ctx, 3), 0, 0) }
         val subsLine = DashedLineView(ctx, vertical = true)
         val subsBox = LinearLayout(ctx).apply {
@@ -185,7 +187,7 @@ class TaskAdapter(
         val main = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, wrap, 1f)
-            addView(titleTv); addView(metaTv); addView(noteTv); addView(subsWrap)
+            addView(titleTv); addView(metaTv); addView(meta2Tv); addView(noteTv); addView(subsWrap)
         }
         val prioTv = TextView(ctx)
         val recurTv = TextView(ctx).apply { setPadding(0, dp(ctx, 4), 0, 0) }
@@ -209,7 +211,7 @@ class TaskAdapter(
         }
         return TaskVH(
             frame, card, leftActions, rightActions, checkTv, catTv, titleTv,
-            prioTv, recurTv, editTv, metaTv, noteTv, subsWrap, subsLine, subsBox
+            prioTv, recurTv, editTv, metaTv, meta2Tv, noteTv, subsWrap, subsLine, subsBox
         )
     }
 
@@ -280,17 +282,18 @@ class TaskAdapter(
         else "tanpa tanggal"
         val timeStr = if (item.dateMillis > 0 && item.timeHour >= 0)
             String.format(Locale.getDefault(), " %02d:%02d", item.timeHour, item.timeMinute) else ""
-        val sb = SpannableStringBuilder("${categoryName(item.categoryCode).lowercase()}  $dateStr$timeStr")
+        // Baris 1: kategori + tanggal/jam saja. Baris 2: ulangi + pengingat.
+        h.metaTv.text = "${categoryName(item.categoryCode).lowercase()}  $dateStr$timeStr"
+        TerminalTheme.styleText(h.metaTv, palette.fgMuted, 10.5f, false)
+        val sb2 = SpannableStringBuilder()
         fun addTag(text: String, color: Int) {
-            sb.append("  ")
-            val start = sb.length
-            sb.append(text.replace(' ', '\u00A0'))
-            sb.setSpan(ForegroundColorSpan(color), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (sb2.isNotEmpty()) sb2.append("  ")
+            val start = sb2.length
+            sb2.append(text.replace(' ', '\u00A0'))
+            sb2.setSpan(ForegroundColorSpan(color), start, sb2.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb2.setSpan(StyleSpan(Typeface.BOLD), start, sb2.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         val snoozed = !item.isDone && item.snoozeUntilMillis > System.currentTimeMillis()
-        if (item.pinned) addTag("📌", palette.amber)
-        if (item.wontDo) addTag("[SKIP · tidak dilakukan]", palette.accent)
         if (item.repeatUnit != RepeatUnit.NONE) addTag("↻ ${repeatLabel(item)}", palette.accent)
         if (snoozed || item.constantReminder || item.reminderEnabled) addTag(
             when {
@@ -302,8 +305,11 @@ class TaskAdapter(
             },
             palette.amber
         )
-        h.metaTv.text = sb
-        TerminalTheme.styleText(h.metaTv, palette.fgMuted, 10.5f, false)
+        if (item.pinned) addTag("📌", palette.amber)
+        if (item.wontDo) addTag("[SKIP · tidak dilakukan]", palette.accent)
+        h.meta2Tv.text = sb2
+        h.meta2Tv.visibility = if (sb2.isEmpty()) View.GONE else View.VISIBLE
+        TerminalTheme.styleText(h.meta2Tv, palette.fgMuted, 10.5f, false)
 
         if (item.notes.isNotBlank()) {
             val s = SpannableString("// ${item.notes}")
