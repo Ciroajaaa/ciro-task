@@ -22,6 +22,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -114,15 +115,15 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         title.tag = "title"
-        val themeBtn = smallBtn("☾") {
+        val themeBtn = iconBtn(R.drawable.ic_moon, "Tema") {
             val modes = TerminalThemeMode.values()
             repo.setThemeMode(modes[(repo.getThemeMode().ordinal + 1) % modes.size])
             renderAll()
         }
-        val bell = smallBtn("🔔") {
+        val bell = iconBtn(R.drawable.ic_bell, "Alarm") {
             startActivity(Intent(this, AlarmActivity::class.java))
         }
-        val dotsBtn = smallBtn("⋮") { page = "Profil"; renderAll() }
+        val dotsBtn = iconBtn(R.drawable.ic_dots, "Profil") { page = "Profil"; renderAll() }
         header.addView(logo); header.addView(title)
         header.addView(themeBtn); header.addView(bell); header.addView(dotsBtn)
         root.addView(header)
@@ -155,6 +156,21 @@ class MainActivity : AppCompatActivity() {
         renderAll()
     }
 
+    private fun iconBtn(iconRes: Int, desc: String, onClick: () -> Unit): FrameLayout =
+        FrameLayout(this).apply {
+            contentDescription = desc
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+                .apply { setMargins(dp(5), 0, 0, 0) }
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(iconRes)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
+            })
+            setOnClickListener { onClick() }
+        }
+
     private fun smallBtn(label: String, onClick: () -> Unit): Button = Button(this).apply {
         text = label
         minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
@@ -170,6 +186,11 @@ class MainActivity : AppCompatActivity() {
         TerminalTheme.applySharpBorder(b, palette.surface, palette.border)
     }
 
+    private fun styleIconBtn(box: FrameLayout) {
+        TerminalTheme.applySharpBorder(box, palette.surface, palette.border)
+        (box.getChildAt(0) as ImageView).setColorFilter(palette.accent)
+    }
+
     private fun renderAll() {
         palette = TerminalTheme.palette(repo.getThemeMode())
         TerminalTheme.applySystemBars(window, palette)
@@ -183,9 +204,9 @@ class MainActivity : AppCompatActivity() {
             text = TerminalTheme.amberDollar(" \$ ciro@task:~_", palette)
             TerminalTheme.styleText(this, palette.accent, 12.5f, true)
         }
-        styleSmallBtn(header.getChildAt(2) as Button)
-        styleSmallBtn(header.getChildAt(3) as Button)
-        styleSmallBtn(header.getChildAt(4) as Button)
+        styleIconBtn(header.getChildAt(2) as FrameLayout)
+        styleIconBtn(header.getChildAt(3) as FrameLayout)
+        styleIconBtn(header.getChildAt(4) as FrameLayout)
 
         renderTabs()
         renderPage()
