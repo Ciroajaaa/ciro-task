@@ -2,8 +2,18 @@ package com.ciro.alarm.ui
 
 import android.app.TimePickerDialog
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.os.Bundle
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -73,6 +83,34 @@ class FlowLayout(context: Context) : ViewGroup(context) {
     }
 }
 
+class TerminalBorderDrawable(
+    private val bg: Int,
+    private val borderColor: Int,
+    private val borderPx: Float,
+    private val dash: FloatArray? = null,        // null = solid, isi = putus-putus
+    private val underlineColor: Int? = null,     // null = tanpa garis bawah
+    private val underlinePx: Float = 0f
+) : Drawable() {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun draw(canvas: Canvas) {
+        val r = RectF(bounds)
+        p.style = Paint.Style.FILL; p.color = bg
+        canvas.drawRect(r, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = borderPx; p.color = borderColor
+        p.pathEffect = dash?.let { DashPathEffect(it, 0f) }
+        val h = borderPx / 2f
+        canvas.drawRect(h, h, r.right - h, r.bottom - h, p)
+        p.pathEffect = null
+        if (underlineColor != null) {
+            p.style = Paint.Style.FILL; p.color = underlineColor
+            canvas.drawRect(0f, r.bottom - underlinePx, r.right, r.bottom, p)
+        }
+    }
+    override fun setAlpha(a: Int) { p.alpha = a }
+    override fun setColorFilter(cf: ColorFilter?) { p.colorFilter = cf }
+    @Deprecated("deprecated") override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
 class TaskFormActivity : AppCompatActivity() {
     private lateinit var repo: TaskRepository
     private lateinit var palette: TerminalPalette
@@ -119,7 +157,7 @@ class TaskFormActivity : AppCompatActivity() {
         TerminalTheme.styleText(tv, if (active) palette.accent else palette.fg, sizeSp, active)
         TerminalTheme.applySharpBorder(
             tv,
-            if (active) palette.accentSoft else palette.surface,
+            palette.surface, // dulu accentSoft kalau aktif, mockup tetap gelap
             if (active) palette.accent else palette.border
         )
     }
@@ -228,9 +266,15 @@ class TaskFormActivity : AppCompatActivity() {
         val jumpFlow = FlowLayout(this).apply { setPadding(0, dp(12), 0, 0) }
         val jumpTargets = mutableMapOf<String, View>()
         listOf("tanggal", "pengingat", "ulangi", "catatan", "subtask").forEach { name ->
-            val c = chip("» $name")
-            TerminalTheme.styleText(c, palette.amber, 10.5f, true)
-            TerminalTheme.applySharpBorder(c, palette.surface, palette.amber)
+            val c = chip("")
+            TerminalTheme.styleText(c, palette.accent, 10.5f, true) // kata = hijau
+            c.text = SpannableStringBuilder("» $name").apply {
+                setSpan(ForegroundColorSpan(palette.amber), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            c.background = TerminalBorderDrawable(
+                bg = palette.bg, borderColor = palette.amber, borderPx = dp(1).toFloat(),
+                dash = floatArrayOf(dp(4).toFloat(), dp(3).toFloat())
+            )
             c.setOnClickListener { jumpTargets[name]?.let { scrollTo(it) } }
             jumpFlow.addView(c)
         }
@@ -247,8 +291,8 @@ class TaskFormActivity : AppCompatActivity() {
         }
         root.addView(jadwalBox)
         jadwalBox.addView(TextView(this).apply {
-            text = TerminalTheme.amberDollar("$ JADWAL --TANGGAL --PENGINGAT --ULANGI", palette)
-            TerminalTheme.styleText(this, palette.accent, 10.5f, true)
+            text = "$ JADWAL --TANGGAL --PENGINGAT --ULANGI"
+            TerminalTheme.styleText(this, palette.amber, 10.5f, true)
         })
 
         // Tanggal / Durasi
@@ -299,9 +343,15 @@ class TaskFormActivity : AppCompatActivity() {
 
         fun refreshTabs(showDurasi: Boolean) {
             TerminalTheme.styleText(tabTanggal, if (!showDurasi) palette.accent else palette.fgMuted, 11f, !showDurasi)
-            TerminalTheme.applySharpBorder(tabTanggal, if (!showDurasi) palette.accentSoft else palette.surface, palette.border)
             TerminalTheme.styleText(tabDurasi, if (showDurasi) palette.accent else palette.fgMuted, 11f, showDurasi)
-            TerminalTheme.applySharpBorder(tabDurasi, if (showDurasi) palette.accentSoft else palette.surface, palette.border)
+            tabTanggal.background = TerminalBorderDrawable(
+                if (!showDurasi) palette.accentSoft else palette.surface, palette.border, dp(1).toFloat(),
+                underlineColor = if (!showDurasi) palette.accent else null, underlinePx = dp(2).toFloat()
+            )
+            tabDurasi.background = TerminalBorderDrawable(
+                if (showDurasi) palette.accentSoft else palette.surface, palette.border, dp(1).toFloat(),
+                underlineColor = if (showDurasi) palette.accent else null, underlinePx = dp(2).toFloat()
+            )
             calContainer.visibility = if (showDurasi) View.GONE else View.VISIBLE
             durContainer.visibility = if (showDurasi) View.VISIBLE else View.GONE
         }
@@ -323,11 +373,11 @@ class TaskFormActivity : AppCompatActivity() {
                 setPadding(0, dp(6), 0, dp(4))
             }
             head.addView(TextView(this).apply {
-                text = "${monthNames[calMonth]}  $calYear"
+                text = "${monthNames[calMonth]} $calYear"
                 TerminalTheme.styleText(this, palette.accent, 11.5f, true)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
-            listOf("<" to -1, ">" to 1).forEach { (sym, delta) ->
+            listOf("‹" to -1, "›" to 1).forEach { (sym, delta) ->
                 val c = chip(sym)
                 styleChip(c, false, 10.5f)
                 (c.layoutParams as? ViewGroup.MarginLayoutParams)?.leftMargin = dp(6)
@@ -377,7 +427,15 @@ class TaskFormActivity : AppCompatActivity() {
                         day.get(Calendar.YEAR), day.get(Calendar.MONTH), day.get(Calendar.DAY_OF_MONTH)
                     ) in taskDays
                     val cell = TextView(this).apply {
-                        text = day.get(Calendar.DAY_OF_MONTH).toString() + if (hasTask) "\n*" else ""
+                        val num = day.get(Calendar.DAY_OF_MONTH).toString()
+                        text = if (hasTask) {
+                            SpannableStringBuilder("$num\n*").apply {
+                                val s = num.length + 1
+                                setSpan(ForegroundColorSpan(if (isSel) palette.onAccent else palette.amber),
+                                    s, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                                setSpan(RelativeSizeSpan(0.85f), s, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            }
+                        } else num
                         gravity = Gravity.CENTER
                         includeFontPadding = false
                         setPadding(0, dp(3), 0, dp(3))
@@ -420,8 +478,11 @@ class TaskFormActivity : AppCompatActivity() {
             }
 
             calContainer.addView(TextView(this).apply {
-                text = "> Dipilih: ${dayNames[sel.get(Calendar.DAY_OF_WEEK) - 1]}, " +
+                val s = "> Dipilih: ${dayNames[sel.get(Calendar.DAY_OF_WEEK) - 1]}, " +
                     "${sel.get(Calendar.DAY_OF_MONTH)} ${monthNames[sel.get(Calendar.MONTH)].take(3)} ${sel.get(Calendar.YEAR)}"
+                text = SpannableStringBuilder(s).apply {
+                    setSpan(ForegroundColorSpan(palette.amber), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
                 setPadding(0, dp(6), 0, 0)
                 TerminalTheme.styleText(this, palette.accent, 10.5f, true)
             })
