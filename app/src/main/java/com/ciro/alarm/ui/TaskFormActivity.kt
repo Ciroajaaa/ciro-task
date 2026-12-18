@@ -126,7 +126,6 @@ class TaskFormActivity : AppCompatActivity() {
     private val repeatDays = mutableSetOf<Int>()
     private val subtasks = mutableListOf<SubTask>()
     private var priority = 0
-    private var quadrant = 0 // 0 otomatis, 1..4 kuadran Eisenhower
     private var pinnedOn = false
     // Tanpa tanggal: tersimpan sebagai dateMillis = 0 (sentinel).
     // selectedDateMillis tetap menyimpan tanggal terakhir yang dipilih,
@@ -199,7 +198,6 @@ class TaskFormActivity : AppCompatActivity() {
             repeatDays.addAll(it.repeatDays)
             subtasks.addAll(it.subtasks)
             priority = it.priority
-            quadrant = it.quadrant
             pinnedOn = it.pinned
             reminderMinutes = it.reminderMinutes
             reminderOn = it.reminderEnabled
@@ -281,24 +279,6 @@ class TaskFormActivity : AppCompatActivity() {
         refreshPin()
         pinFlow.addView(chipPin)
         root.addView(pinFlow)
-
-        // Matriks Eisenhower: kuadran manual, atau Otomatis dari
-        // prioritas/pin (penting) + kedekatan tanggal (mendesak).
-        root.addView(label("--MATRIKS EISENHOWER"))
-        val quadFlow = FlowLayout(this)
-        val quadChips = mutableListOf<Pair<Int, TextView>>()
-        listOf(
-            0 to "Otomatis", 1 to "I Urgent+Penting", 2 to "II Penting",
-            3 to "III Urgent", 4 to "IV Nanti"
-        ).forEach { (v, lbl) ->
-            val c = chip(lbl)
-            quadChips.add(v to c)
-            quadFlow.addView(c)
-        }
-        fun refreshQuad() = quadChips.forEach { (v, c) -> styleChip(c, v == quadrant, 10.5f) }
-        quadChips.forEach { (v, c) -> c.setOnClickListener { quadrant = v; refreshQuad() } }
-        refreshQuad()
-        root.addView(quadFlow)
 
         // Chip lompat amber berbingkai, wrap
         val jumpFlow = FlowLayout(this).apply { setPadding(0, dp(12), 0, 0) }
@@ -833,7 +813,6 @@ class TaskFormActivity : AppCompatActivity() {
                     timeHour = selectedHour,
                     timeMinute = selectedMinute,
                     priority = priority,
-                    quadrant = quadrant,
                     pinned = pinnedOn,
                     reminderMinutes = reminderMinutes,
                     // Tanpa tanggal tidak punya jatuh tempo: alarm tidak

@@ -880,17 +880,13 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- MATRIKS EISENHOWER (persis mockup) ----------
 
-    private fun quadrantOf(t: TaskItem): Int {
-        if (t.quadrant in 1..4) return t.quadrant
-        val important = t.priority >= 2 || t.pinned
-        val urgent = t.dateMillis > 0 &&
-            startOfDay(t.dateMillis) <= startOfDay(System.currentTimeMillis()) + 2 * 86_400_000L
-        return when {
-            urgent && important -> 1
-            important -> 2
-            urgent -> 3
-            else -> 4
-        }
+    // Eisenhower mengikuti prioritas: Tanpa=IV, Rendah=III Urgent,
+    // Sedang=II Penting, Tinggi=I Urgent+Penting.
+    private fun quadrantOf(t: TaskItem): Int = when (t.priority) {
+        3 -> 1
+        2 -> 2
+        1 -> 3
+        else -> 4
     }
 
     private fun matrixPage(): View {
