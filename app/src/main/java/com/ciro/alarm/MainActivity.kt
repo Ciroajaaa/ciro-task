@@ -1036,6 +1036,9 @@ class MainActivity : AppCompatActivity() {
         val box = pageBox()
         val idLocale = Locale("id", "ID")
 
+        // Mode terakhir dipulihkan dari prefs (biar simpanan cal_mode kepakai).
+        calMode = settingsPrefs().getString("cal_mode", calMode) ?: calMode
+
         // 18 Desember 2026  [‹] [›]
         box.addView(topBar(
             SimpleDateFormat("d MMMM yyyy", idLocale).format(Date(calSelectedDay)),
@@ -1112,7 +1115,7 @@ class MainActivity : AppCompatActivity() {
         return row
     }
 
-    /** Kepala seksi "task --18 Des" + badge jumlah amber + garis dashed. */
+    /** Kepala seksi "task --18 Des" + jumlah amber polos (pola head mockup) + garis dashed. */
     private fun calHead(title: String, count: Int): View {
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val head = LinearLayout(this).apply {
@@ -1128,18 +1131,14 @@ class MainActivity : AppCompatActivity() {
         })
         head.addView(TextView(this).apply {
             text = count.toString()
-            gravity = Gravity.CENTER
-            minWidth = dp(24)
-            setPadding(dp(6), dp(1), dp(6), dp(1))
-            TerminalTheme.styleText(this, palette.amber, 10.5f, true)
-            TerminalTheme.applySharpBorder(this, palette.surface, palette.amber, dp(1))
+            TerminalTheme.styleText(this, palette.amber, 12f, true)
         })
         wrap.addView(head)
         wrap.addView(dashedLine(palette.border))
         return wrap
     }
 
-    /** Grid bulan: SEN..MIN amber, star amber, terpilih bg accent teks gelap. */
+    /** Grid bulan: SEN..MIN amber, satu * amber per hari ada task, terpilih bg accent teks gelap. */
     private fun calMonthGrid(): View {
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val idLocale = Locale("id", "ID")
@@ -1194,7 +1193,7 @@ class MainActivity : AppCompatActivity() {
                 val cellDay = startOfDay(cellCal.timeInMillis)
                 val dim = cellCal.get(Calendar.MONTH) != cursorMonth
                 val selected = cellDay == calSelectedDay
-                val stars = (taskCountByDay[cellDay] ?: 0).coerceAtMost(3)
+                val hasTask = (taskCountByDay[cellDay] ?: 0) > 0
 
                 val cell = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -1226,10 +1225,10 @@ class MainActivity : AppCompatActivity() {
                     )
                 })
                 cell.addView(TextView(this).apply {
-                    text = if (stars > 0) List(stars) { "*" }.joinToString(" ") else " "
+                    // Mockup: satu * amber per hari, bukan tiga.
+                    text = if (hasTask) "*" else " "
                     gravity = Gravity.CENTER
                     minHeight = dp(10)
-                    // Mockup: star amber, di sel terpilih ikut gelap biar kebaca.
                     TerminalTheme.styleText(
                         this, if (selected) palette.onAccent else palette.amber, 8.5f, true
                     )
@@ -1392,18 +1391,29 @@ class MainActivity : AppCompatActivity() {
         return wrap
     }
 
-    /** Mode Daftar [list]: agenda semua task dikelompokkan per tanggal + tanpa tanggal. */
+    /** Mode Daftar [list]: agenda bulan yang lagi dibuka (‹ › tetap jalan) + tanpa tanggal. */
     private fun calDayList(): View {
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val idLocale = Locale("id", "ID")
+        val cursor = Calendar.getInstance().apply { timeInMillis = calCursorDay }
+        val curYear = cursor.get(Calendar.YEAR)
+        val curMonth = cursor.get(Calendar.MONTH)
+
         val tasks = repo.getTasks()
         val dated = tasks.filter { it.dateMillis > 0 }
+            .filter {
+                val c = Calendar.getInstance().apply { timeInMillis = it.dateMillis }
+                c.get(Calendar.YEAR) == curYear && c.get(Calendar.MONTH) == curMonth
+            }
             .sortedWith(compareBy(
                 { startOfDay(it.dateMillis) }, { it.timeHour < 0 }, { it.timeHour }, { it.timeMinute }
             ))
         val undated = tasks.filter { it.dateMillis <= 0 }
 
-        wrap.addView(calHead("task --agenda", dated.size + undated.size))
+        wrap.addView(calHead(
+            "task --" + SimpleDateFormat("MMMM yyyy", idLocale).format(Date(calCursorDay)),
+            dated.size + undated.size
+        ))
         if (dated.isEmpty() && undated.isEmpty()) {
             wrap.addView(nsHint("0 task. idle. tap [+] buat task pertama."))
             return wrap
