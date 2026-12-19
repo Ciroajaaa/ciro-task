@@ -1167,13 +1167,16 @@ class MainActivity : AppCompatActivity() {
         renderPage()
     }
 
-    /** Geser ‹ › / swipe: Harian pindah hari, Bulan & Daftar pindah bulan. */
+    /** Geser ‹ › / swipe: Harian pindah hari, Bulan & Daftar pindah bulan (tanggal terpilih ikut). */
     private fun calNavigate(delta: Int) {
         if (calMode == "harian") {
             calSelectedDay += delta * 86_400_000L; calCursorDay = calSelectedDay
-        } else calCursorDay = Calendar.getInstance().apply {
-            timeInMillis = calCursorDay; add(Calendar.MONTH, delta)
-        }.timeInMillis
+        } else {
+            calSelectedDay = Calendar.getInstance().apply {
+                timeInMillis = calSelectedDay; add(Calendar.MONTH, delta)
+            }.timeInMillis
+            calCursorDay = calSelectedDay
+        }
         renderPage()
     }
 
@@ -1319,10 +1322,12 @@ class MainActivity : AppCompatActivity() {
         box.addView(top)
         box.addView(calModeSelector())
 
+        box.addView(calSwipeHint())
+        box.addView(calNavRow())
         when (calMode) {
             "bulan" -> { box.addView(calMonthGrid()); box.addView(calDayTimeline()) }
             "harian" -> box.addView(calDayView())
-            else -> { box.addView(calStarGrid()); box.addView(calDayRows(calSelectedDay)) }
+            else -> box.addView(calDaftarView())
         }
 
         box.addView(View(this).apply {
@@ -1334,6 +1339,161 @@ class MainActivity : AppCompatActivity() {
         // Harian hari ini: langsung mendarat di jam sekarang, kayak mockup.
         calNowAnchor?.let { a -> sv.post { sv.smoothScrollTo(0, (a.top - dp(120)).coerceAtLeast(0)) } }
         return frame
+    }
+
+
+    /** Kotak dashed petunjuk geser, persis mockup. */
+    private fun calSwipeHint(): View {
+        val harian = calMode == "harian"
+        val next = if (harian) "besok" else "bulan depan"
+        val prev = if (harian) "kemarin" else "bulan lalu"
+        return TextView(this).apply {
+            val sb = android.text.SpannableStringBuilder()
+            fun amber(t: String) {
+                val st = sb.length; sb.append(t)
+                sb.setSpan(ForegroundColorSpan(palette.amber), st, sb.length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            fun accent(t: String) {
+                val st = sb.length; sb.append(t)
+                sb.setSpan(ForegroundColorSpan(palette.accent), st, sb.length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(StyleSpan(Typeface.BOLD), st, sb.length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            amber("$"); sb.append(" geser "); accent("‹ kiri")
+            sb.append(" = $next · geser "); accent("kanan ›")
+            sb.append(" = $prev — atau pakai tombol "); accent("‹ $prev / $next ›")
+            sb.append(".")
+            text = sb
+            setLineSpacing(0f, 1.45f)
+            setPadding(dp(9), dp(7), dp(9), dp(7))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(8)) }
+            TerminalTheme.styleText(this, palette.fgMuted, 10.5f, false)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(android.graphics.Color.TRANSPARENT)
+                setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
+            }
+        }
+    }
+
+    private fun calNavBtn(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
+        text = label
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        setPadding(dp(10), dp(7), dp(10), dp(7))
+        isClickable = true
+        TerminalTheme.styleText(this, palette.accent, 11f, true)
+        TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
+        setOnClickListener { onClick() }
+    }
+
+    /** Baris tombol navigasi mockup: ‹ bulan lalu  -- Januari 2027 --  bulan depan › (Harian: kemarin/hari ini/besok). */
+    private fun calNavRow(): View {
+        val idLocale = Locale("id", "ID")
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(8)) }
+        }
+        if (calMode == "harian") {
+            row.addView(calNavBtn("‹ kemarin") { calNavigate(-1) })
+            row.addView(calNavBtn("hari ini") {
+                calSelectedDay = startOfDay(System.currentTimeMillis())
+                calCursorDay = calSelectedDay
+                renderPage()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { setMargins(dp(8), 0, dp(8), 0) }
+            })
+            row.addView(calNavBtn("besok ›") { calNavigate(1) })
+        } else {
+            row.addView(calNavBtn("‹ bulan lalu") { calNavigate(-1) })
+            row.addView(TextView(this).apply {
+                text = "-- " + SimpleDateFormat("MMMM yyyy", idLocale).format(Date(calCursorDay)) + " --"
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                TerminalTheme.styleText(this, palette.fgMuted, 11f, true)
+            })
+            row.addView(calNavBtn("bulan depan ›") { calNavigate(1) })
+        }
+        return row
+    }
+
+    /** Kotak dashed "$ 0 tasks di tanggal ini. idle." */
+    private fun calIdleBox(msg: String): View = TextView(this).apply {
+        val sb = android.text.SpannableStringBuilder("$")
+        sb.setSpan(ForegroundColorSpan(palette.amber), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.append(" $msg")
+        text = sb
+        setPadding(dp(9), dp(8), dp(9), dp(8))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, dp(8), 0, 0) }
+        TerminalTheme.styleText(this, palette.fgMuted, 10.5f, false)
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(android.graphics.Color.TRANSPARENT)
+            setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
+        }
+    }
+
+    /** Mode Daftar persis mockup: label --daftar, grid bintang, TASK tanggal, SEMUA TASK sebulan berkelompok. */
+    private fun calDaftarView(): View {
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val idLocale = Locale("id", "ID")
+        val monthTasks = repo.getTasks()
+            .filter { it.dateMillis > 0 && calSameMonth(it.dateMillis, calCursorDay) }
+            .sortedWith(compareBy({ startOfDay(it.dateMillis) }, { it.timeHour < 0 }, { it.timeHour }, { it.timeMinute }))
+
+        // $ cal --daftar Januari 2027 · 7 task — geser / tombol ‹ › buat ganti bulan
+        wrap.addView(TextView(this).apply {
+            val sb = android.text.SpannableStringBuilder("$")
+            sb.setSpan(ForegroundColorSpan(palette.amber), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.append(" cal --daftar " +
+                SimpleDateFormat("MMMM yyyy", idLocale).format(Date(calCursorDay)) + " · ")
+            val n = sb.length
+            sb.append("${monthTasks.size} task")
+            sb.setSpan(ForegroundColorSpan(palette.accent), n, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(StyleSpan(Typeface.BOLD), n, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.append(" — geser / tombol ‹ › buat ganti bulan")
+            text = sb
+            setLineSpacing(0f, 1.4f)
+            setPadding(dp(1), 0, 0, dp(6))
+            TerminalTheme.styleText(this, palette.fgMuted, 11f, false)
+        })
+        wrap.addView(calStarGrid())
+        wrap.addView(calDayTimeline())
+
+        // > SEMUA TASK --JANUARI 2027, berkelompok per hari
+        wrap.addView(calHead(
+            "semua task --" + SimpleDateFormat("MMMM yyyy", idLocale).format(Date(calCursorDay)),
+            monthTasks.size
+        ))
+        if (monthTasks.isEmpty()) {
+            wrap.addView(calIdleBox("0 tasks di bulan ini. idle."))
+        } else {
+            monthTasks.groupBy { startOfDay(it.dateMillis) }.forEach { (day, list) ->
+                wrap.addView(TextView(this).apply {
+                    val sb = android.text.SpannableStringBuilder("> ")
+                    sb.setSpan(ForegroundColorSpan(palette.amber), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    val st = sb.length
+                    sb.append(SimpleDateFormat("EEE, d MMM", idLocale).format(Date(day)).uppercase())
+                    sb.setSpan(ForegroundColorSpan(palette.amber), st, sb.length,
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.append("  [${list.size} TASK]")
+                    text = sb
+                    letterSpacing = 0.04f
+                    setPadding(dp(1), dp(10), 0, dp(1))
+                    TerminalTheme.styleText(this, palette.fgMuted, 11f, true)
+                })
+                list.forEach { wrap.addView(calTaskRow(it)) }
+            }
+        }
+        return wrap
     }
 
     /** Tab nyatu satu bar: aktif bg olive + underline hijau, tag ikut hijau. */
@@ -1564,7 +1724,7 @@ class MainActivity : AppCompatActivity() {
                 val cellDay = startOfDay(cellCal.timeInMillis)
                 val dim = cellCal.get(Calendar.MONTH) != cursorMonth
                 val selected = cellDay == calSelectedDay
-                val stars = if (dim) 0 else (countByDay[cellDay] ?: 0).coerceAtMost(3)
+                val stars = (countByDay[cellDay] ?: 0).coerceAtMost(3)
                 val cell = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
@@ -1674,12 +1834,7 @@ class MainActivity : AppCompatActivity() {
             .filter { it.dateMillis > 0 && startOfDay(it.dateMillis) == day }
             .sortedWith(compareBy({ it.timeHour < 0 }, { it.timeHour }, { it.timeMinute }))
         if (list.isEmpty()) {
-            wrap.addView(TextView(this).apply {
-                text = SimpleDateFormat("EEE, d MMMM yyyy", idLocale).format(Date(day))
-                setPadding(dp(1), dp(8), 0, dp(2))
-                TerminalTheme.styleText(this, palette.fg, 11.5f, true)
-            })
-            wrap.addView(nsHint("0 task. idle. tap [+] buat nambah task di hari ini."))
+            wrap.addView(calIdleBox("0 tasks di tanggal ini. idle."))
         } else list.forEach { wrap.addView(calTaskRow(it)) }
         return wrap
     }
