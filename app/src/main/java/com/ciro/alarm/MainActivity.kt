@@ -27,6 +27,7 @@ import android.text.SpannableString
 import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
+import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.Editable
 import android.text.TextWatcher
@@ -56,6 +57,7 @@ import com.ciro.alarm.data.TaskRepository
 import com.ciro.alarm.data.TerminalThemeMode
 import com.ciro.alarm.data.deleteCategory
 import com.ciro.alarm.sync.BackupManager
+import com.ciro.alarm.ui.DashedTagSpan
 import com.ciro.alarm.ui.FlowLayout
 import com.ciro.alarm.ui.TaskAdapter
 import com.ciro.alarm.ui.TaskFormActivity
@@ -602,7 +604,8 @@ class MainActivity : AppCompatActivity() {
             }
         entries.forEach { (code, count, name) ->
             val active = code == currentCat
-            row.addView(categoryTile(code, count, name, active) {
+            // Tile tampil singkatan nama (PRI), identitas filter tetap kode internal.
+            row.addView(categoryTile(if (code == "ALL") code else catShort(name, code), count, name, active) {
                 currentCat = code; renderChips(); refreshTaskRows()
             })
         }
@@ -831,19 +834,40 @@ class MainActivity : AppCompatActivity() {
         return sb
     }
 
-    /** Chip kode kategori mockup .tile: DEF/FAM/... aksen, kotak kecil. */
-    private fun catChip(code: String): TextView = TextView(this).apply {
-        text = code
-        gravity = Gravity.CENTER
-        letterSpacing = 0.04f
-        minimumWidth = dp(40)
-        minHeight = dp(24)
-        setPadding(dp(5), dp(3), dp(5), dp(3))
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        TerminalTheme.styleText(this, palette.accent, 10f, true)
-        TerminalTheme.applySharpBorder(this, palette.surfaceAlt, palette.border, dp(1))
+    /** Singkatan tampil kategori: 3 huruf pertama nama (pribadi -> PRI),
+     *  bukan kode internal (DEF). Nama kosong -> kode internal. */
+    private fun catShort(name: String, code: String): String =
+        name.filter { it.isLetterOrDigit() }.take(3).uppercase().ifBlank { code }
+
+    /** Chip kategori: PRI, klik memanjang jadi PRIBADI di tempat,
+     *  klik lagi kembali PRI. Klik chip tidak ikut membuka edit kartu. */
+    private fun catChip(code: String): TextView {
+        val name = categoryNameOf(code)
+        val short = catShort(name, code)
+        val full = name.uppercase()
+        var expanded = false
+        return TextView(this).apply {
+            text = short
+            gravity = Gravity.CENTER
+            letterSpacing = 0.04f
+            minimumWidth = dp(40)
+            minHeight = dp(24)
+            setPadding(dp(5), dp(3), dp(5), dp(3))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            isClickable = true
+            contentDescription = "Kategori $short, tekan untuk lihat nama penuh"
+            setOnClickListener {
+                expanded = !expanded
+                text = if (expanded) full else short
+                contentDescription = if (expanded)
+                    "Kategori $name, tekan untuk singkat"
+                else "Kategori $short, tekan untuk lihat nama penuh"
+            }
+            TerminalTheme.styleText(this, palette.accent, 10f, true)
+            TerminalTheme.applySharpBorder(this, palette.surfaceAlt, palette.border, dp(1))
+        }
     }
 
     private fun repeatLabelOf(t: TaskItem): String {
@@ -859,8 +883,19 @@ class MainActivity : AppCompatActivity() {
             com.ciro.alarm.data.RepeatUnit.WEEK -> t.repeatInterval * 7
             else -> t.repeatInterval
         }
-        return if (t.repeatUnit == com.ciro.alarm.data.RepeatUnit.WEEK)
+        val base = if (t.repeatUnit == com.ciro.alarm.data.RepeatUnit.WEEK)
             "tiap $days hari" else "tiap ${t.repeatInterval} $unit"
+        // Hari pilihan (repeatDays) ikut ditampilkan seperti kartu Task:
+        // "tiap 1 hari · Sen,Sel,Rab,Kam,Jum".
+        val dayNames = t.repeatDays.sorted().joinToString(",") { calDayName(it) }
+        return base + if (dayNames.isNotEmpty()) " · $dayNames" else ""
+    }
+
+    private fun calDayName(calDay: Int): String = when (calDay) {
+        Calendar.MONDAY -> "Sen"; Calendar.TUESDAY -> "Sel"
+        Calendar.WEDNESDAY -> "Rab"; Calendar.THURSDAY -> "Kam"
+        Calendar.FRIDAY -> "Jum"; Calendar.SATURDAY -> "Sab"
+        else -> "Min"
     }
 
     /**
@@ -1133,6 +1168,10 @@ class MainActivity : AppCompatActivity() {
                         isClickable = true
                         TerminalTheme.styleText(this, if (t.isDone) palette.amber else q.color, 11.5f, true)
                         setOnClickListener { toggleDone(t) }
+                    })
+                    taskRow.addView(catChip(t.categoryCode).apply {
+                        minimumWidth = dp(34)
+                        (layoutParams as LinearLayout.LayoutParams).setMargins(0, 0, dp(6), 0)
                     })
                     val texts = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
@@ -1532,7 +1571,8 @@ class MainActivity : AppCompatActivity() {
                     setPadding(dp(1), dp(10), 0, dp(1))
                     TerminalTheme.styleText(this, palette.fgMuted, 11f, true)
                 })
-                list.forEach { wrap.addView(calTaskRow(it)) }
+                // SEMUA TASK ringkas persis mockup: jam, [ ], chip, judul saja.
+                list.forEach { wrap.addView(calTaskRow(it, compact = true)) }
             }
         }
         return wrap
@@ -1788,9 +1828,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Baris list: jam persis di kiri (merah + "terlewat" di bawahnya kalau lewat),
-     *  [x], chip, judul, edit ›. Tanpa meta kategori/tanggal biar ringkas;
-     *  #tag tetap tampil sebagai baris sendiri kalau ada. */
-    private fun calTaskRow(t: TaskItem): View {
+     *  [x], chip, judul, edit ›. Tanpa meta kategori/tanggal.
+     *  Kartu tanggal terpilih (Bulan/Daftar) dan "Tanpa Jam" Harian menampilkan
+     *  baris bersyarat persis mockup, urut: #tag + pin, ↻ ulangi (+ durasi),
+     *  ⏰ pengingat, catatan //, subtask — baris kosong tidak ditampilkan.
+     *  compact = daftar SEMUA TASK: hanya jam, [ ], chip, judul (tanpa edit ›
+     *  dan tanpa baris bersyarat). Label/warna mengikuti kartu halaman Task. */
+    private fun calTaskRow(t: TaskItem, compact: Boolean = false): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -1851,7 +1895,7 @@ class MainActivity : AppCompatActivity() {
             TerminalTheme.styleText(this, if (t.isDone) palette.fgMuted else palette.fg, 11.5f, true)
             if (t.isDone) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
         })
-        r1.addView(TextView(this).apply {
+        if (!compact) r1.addView(TextView(this).apply {
             text = "edit ›"
             setPadding(dp(6), 0, 0, 0)
             isClickable = true
@@ -1859,22 +1903,105 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { openTask(t) }
         })
         card.addView(r1)
-        if (t.tags.isNotEmpty()) {
-            card.addView(TextView(this).apply {
-                text = android.text.SpannableStringBuilder().apply {
-                    t.tags.forEachIndexed { i, tag ->
-                        if (i > 0) append("  ")
-                        val start = length
-                        append("#").append(tag)
-                        setSpan(ForegroundColorSpan(palette.amber), start, length,
-                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        setSpan(StyleSpan(Typeface.BOLD), start, length,
-                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
+        if (!compact) {
+            // Baris bersyarat di bawah judul, indentasi dp(34) seperti
+            // baris #tag sebelumnya. Urutan & label/warna sama dengan
+            // kartu halaman Task (TaskAdapter).
+            fun metaRow(text: CharSequence, color: Int, size: Float, bold: Boolean) {
+                card.addView(TextView(this).apply {
+                    this.text = text
+                    setPadding(dp(34), dp(3), 0, 0)
+                    TerminalTheme.styleText(this, color, size, bold)
+                })
+            }
+
+            // 1) #tag bebas (kotak dashed amber) + 📌 pin + [SKIP] satu baris.
+            val sb2 = android.text.SpannableStringBuilder()
+            fun addTag(text: String, color: Int) {
+                if (sb2.isNotEmpty()) sb2.append("  ")
+                val start = sb2.length
+                sb2.append(text.replace(' ', '\u00A0'))
+                sb2.setSpan(ForegroundColorSpan(color), start, sb2.length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb2.setSpan(StyleSpan(Typeface.BOLD), start, sb2.length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            t.tags.forEach { tag ->
+                if (sb2.isNotEmpty()) sb2.append("  ")
+                val start = sb2.length
+                sb2.append("#$tag".replace(' ', '\u00A0'))
+                sb2.setSpan(DashedTagSpan(this, palette.amber, palette.amber),
+                    start, sb2.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (t.pinned) addTag("📌", palette.amber)
+            if (t.wontDo) addTag("[SKIP · tidak dilakukan]", palette.accent)
+            if (sb2.isNotEmpty()) metaRow(sb2, palette.fgMuted, 10f, false)
+
+            // 2) ↻ ulangi (+ durasi kalau ada). Durasi form disimpan
+            // kelipatan 1440 menit = hari; 1440 (1 hari) itu default
+            // task sehari, jadi tidak dilabeli biar tidak semua task
+            // tampil "durasi 1 hari". Sisa legacy menit ditampilkan apa
+            // adanya. Tanpa ulangi tapi berdurasi: baris durasi saja.
+            val durationPart = when {
+                t.durationMinutes > 1440 && t.durationMinutes % 1440 == 0 ->
+                    "durasi ${t.durationMinutes / 1440} hari"
+                t.durationMinutes > 0 && t.durationMinutes != 1440 ->
+                    "durasi ${t.durationMinutes} menit"
+                else -> null
+            }
+            val repeatPart = if (t.repeatUnit != com.ciro.alarm.data.RepeatUnit.NONE)
+                "↻ ${repeatLabelOf(t)}" else null
+            val repeatLine = listOfNotNull(repeatPart, durationPart)
+                .joinToString(" · ").takeIf { it.isNotEmpty() }
+            if (repeatLine != null) metaRow(repeatLine, palette.accent, 10f, true)
+
+            // 3) ⏰ pengingat: tunda (snooze) menang atas jenis pengingat.
+            val snoozed = !t.isDone && t.snoozeUntilMillis > System.currentTimeMillis()
+            if (snoozed || t.constantReminder || t.reminderEnabled) {
+                metaRow(
+                    when {
+                        snoozed -> "⏰ tunda hingga " +
+                            SimpleDateFormat("HH:mm", Locale.getDefault())
+                                .format(Date(t.snoozeUntilMillis))
+                        t.constantReminder -> "[CONST]"
+                        t.reminderMinutes > 0 -> "⏰ ${t.reminderMinutes}m"
+                        else -> "⏰ tepat waktu"
+                    },
+                    palette.amber, 10f, true
+                )
+            }
+
+            // 4) Catatan //, garis miringnya amber tebal.
+            if (t.notes.isNotBlank()) {
+                val s = SpannableString("// ${t.notes}")
+                s.setSpan(ForegroundColorSpan(palette.amber), 0, 2, 0)
+                s.setSpan(StyleSpan(Typeface.BOLD), 0, 2, 0)
+                metaRow(s, palette.fgMuted, 10.5f, false)
+            }
+
+            // 5) Subtask └─ [ ]/[x] judul; selesai dicoret + redup.
+            // Ketuk subtask ikut membuka edit kartu (tidak toggle di sini).
+            t.subtasks.forEach { st ->
+                val s = SpannableString("└─ ${if (st.isDone) "[x]" else "[ ]"} ${st.title}")
+                s.setSpan(ForegroundColorSpan(palette.amber), 0, 2, 0)
+                s.setSpan(StyleSpan(Typeface.BOLD), 0, 2, 0)
+                s.setSpan(
+                    ForegroundColorSpan(if (st.isDone) palette.amber else palette.accent),
+                    3, 6, 0
+                )
+                s.setSpan(StyleSpan(Typeface.BOLD), 3, 6, 0)
+                if (st.isDone) {
+                    s.setSpan(
+                        ForegroundColorSpan(
+                            androidx.core.graphics.ColorUtils
+                                .setAlphaComponent(palette.fg, 128)
+                        ),
+                        7, s.length, 0
+                    )
+                    s.setSpan(StrikethroughSpan(), 7, s.length, 0)
                 }
-                setPadding(dp(34), dp(3), 0, 0)
-                TerminalTheme.styleText(this, palette.fgMuted, 10f, false)
-            })
+                metaRow(s, palette.fg, 10.5f, false)
+            }
         }
         row.addView(card)
         return row
@@ -1925,6 +2052,9 @@ class MainActivity : AppCompatActivity() {
             TerminalTheme.styleText(this, if (t.isDone) palette.amber else palette.accent, 11.5f, true)
             setOnClickListener { toggleCalTask(t) }
         })
+        r1.addView(catChip(t.categoryCode).apply {
+            (layoutParams as LinearLayout.LayoutParams).setMargins(0, 0, dp(7), 0)
+        })
         r1.addView(TextView(this).apply {
             text = t.title
             maxLines = 2
@@ -1941,14 +2071,10 @@ class MainActivity : AppCompatActivity() {
             add(Calendar.MINUTE, if (t.durationMinutes > 0) t.durationMinutes else 60)
         }
         val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-        val catName = repo.getCategories().find { it.code == t.categoryCode }?.name ?: "default"
         block.addView(TextView(this).apply {
             val range = "${fmt.format(start.time)}–${fmt.format(end.time)}"
             text = withTags(
-                if (isOverdue(t))
-                    android.text.SpannableStringBuilder(overdueMeta("", range))
-                        .append(" · ${t.categoryCode} ${catName.lowercase()}")
-                else "$range · ${t.categoryCode} ${catName.lowercase()}",
+                if (isOverdue(t)) overdueMeta("", range) else range,
                 t
             )
             setPadding(dp(34), dp(2), 0, 0)

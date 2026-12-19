@@ -145,6 +145,10 @@ class TaskAdapter(
     private val onHeaderClick: (String) -> Unit = {}
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
+    // Chip kategori yang sedang dibuka jadi nama penuh (PRI -> PRIBADI),
+    // per task; klik lagi kembali ke singkatan 3 huruf pertama nama.
+    private val expandedCatTaskIds = mutableSetOf<String>()
+
     fun update(newRows: List<TaskRow>, newPalette: TerminalPalette) {
         rows = newRows
         palette = newPalette
@@ -357,7 +361,27 @@ class TaskAdapter(
         TerminalTheme.styleText(h.checkTv, if (item.isDone) palette.amber else palette.accent, 13f, true)
         h.checkTv.setOnClickListener { onToggleDone(item) }
 
-        h.catTv.text = item.categoryCode
+        // Chip = 3 huruf pertama nama kategori (pribadi -> PRI, bukan kode
+        // internal DEF). Klik chip memanjang jadi nama penuh PRIBADI di
+        // tempat, klik lagi kembali PRI. Nama kategori tidak lagi ditulis
+        // di samping tanggal.
+        val catName = categoryName(item.categoryCode)
+        val catShort = catName.filter { it.isLetterOrDigit() }.take(3).uppercase()
+            .ifBlank { item.categoryCode }
+        val catFull = catName.uppercase()
+        fun renderCatChip() {
+            h.catTv.text = if (item.id in expandedCatTaskIds) catFull else catShort
+            h.catTv.contentDescription =
+                if (item.id in expandedCatTaskIds) "Kategori $catName, tekan untuk singkat"
+                else "Kategori $catShort, tekan untuk lihat nama penuh"
+        }
+        renderCatChip()
+        h.catTv.isClickable = true
+        h.catTv.setOnClickListener {
+            if (item.id in expandedCatTaskIds) expandedCatTaskIds.remove(item.id)
+            else expandedCatTaskIds.add(item.id)
+            renderCatChip()
+        }
         TerminalTheme.styleText(h.catTv, palette.accent, 9.9f, true)
         TerminalTheme.applySharpBorder(h.catTv, palette.surfaceAlt, palette.border, dp(ctx, 1))
 
@@ -407,23 +431,22 @@ class TaskAdapter(
             }
             due.timeInMillis < System.currentTimeMillis()
         }
-        // Urutan kartu: 1 kategori + tanggal/jam; 2 #tag + pin;
-        // 3 ulangi; 4 pengingat; 5 catatan; 6 subtask.
-        // Baris kosong disembunyikan (GONE).
-        val metaPrefix = "${categoryName(item.categoryCode).lowercase()}  "
+        // Urutan kartu: 1 tanggal/jam (tanpa nama kategori — kategori
+        // cukup chip PRI/PRIBADI); 2 #tag + pin; 3 ulangi; 4 pengingat;
+        // 5 catatan; 6 subtask. Baris kosong disembunyikan (GONE).
         h.metaTv.text = if (overdue) {
             // Tanggal/jam merah + "terlewat" di samping jamnya.
-            SpannableStringBuilder(metaPrefix + dateStr + timeStr + " terlewat").apply {
+            SpannableStringBuilder(dateStr + timeStr + " terlewat").apply {
                 setSpan(
                     ForegroundColorSpan(palette.danger),
-                    metaPrefix.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
                 setSpan(
                     StyleSpan(Typeface.BOLD),
-                    metaPrefix.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
             }
-        } else metaPrefix + dateStr + timeStr
+        } else dateStr + timeStr
         TerminalTheme.styleText(h.metaTv, palette.fgMuted, 10.5f, false)
         val sb2 = SpannableStringBuilder()
         fun addTag(text: String, color: Int) {
@@ -647,6 +670,7 @@ class TaskAdapter(
             }
         }
         observeChildLongPress(h.checkTv)
+        observeChildLongPress(h.catTv)
         observeChildLongPress(h.editTv)
         for (i in 0 until h.subsBox.childCount) observeChildLongPress(h.subsBox.getChildAt(i))
 
