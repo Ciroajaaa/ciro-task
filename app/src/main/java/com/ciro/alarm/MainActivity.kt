@@ -559,7 +559,10 @@ class MainActivity : AppCompatActivity() {
                 val prefs = settingsPrefs()
                 prefs.edit().putBoolean(key, !prefs.getBoolean(key, false)).apply()
                 refreshTaskRows()
-            }
+            },
+            // Jam task terdekat (border berputar) tiba: refresh supaya
+            // border pindah ke task mendatang berikutnya + tanda terlewat.
+            onNearestExpired = { refreshTaskRows() }
         )
         val recycler = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
@@ -718,7 +721,7 @@ class MainActivity : AppCompatActivity() {
         addSection("tujuh_hari", "7 Hari Berikutnya", tujuhHari)
         addSection("nanti", "Nanti", nanti)
         addSection("tanpa_tanggal", "Tidak Ada Tanggal", tanpaTanggal)
-        addSection("selesai", "Selesai", selesai)
+        addSection("Selesai", "Selesai", selesai)
         if (rows.isEmpty()) rows += TaskRow.Header("kosong — \$ +add buat task baru", 0)
         ad.update(rows, palette)
     }
@@ -1887,7 +1890,7 @@ class MainActivity : AppCompatActivity() {
             // Label kecil di bawah jam: selesai (abu-abu) / terlewat
             // (merah) / Next (oren, ikut berkedip bareng jamnya).
             val subLabel = when {
-                t.isDone -> "selesai" to palette.fgMuted
+                t.isDone -> "Selesai" to palette.fgMuted
                 overdue -> "Terlewat" to palette.danger
                 isNext -> "Next" to palette.amber
                 else -> null
@@ -3346,11 +3349,11 @@ class MainActivity : AppCompatActivity() {
                 "kanan = langsung selesai · geser penuh kiri = langsung hapus."
         ).apply { setPadding(0, 0, 0, dp(4)) })
         val swipeOpts = listOf(
-            "selesai" to "Selesai", "tanggal" to "Tanggal", "pin" to "Pin",
+            "Selesai" to "Selesai", "tanggal" to "Tanggal", "pin" to "Pin",
             "wontdo" to "Tidak Akan Dilakukan", "hapus" to "Hapus", "none" to "Kosong"
         )
         val swipeDefaults = mapOf(
-            "right" to listOf("selesai", "tanggal"),
+            "right" to listOf("Selesai", "tanggal"),
             "left" to listOf("wontdo", "pin", "hapus")
         )
         fun swipeSlot(side: String, index: Int): String =
