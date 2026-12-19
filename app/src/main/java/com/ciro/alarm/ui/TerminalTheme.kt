@@ -65,12 +65,14 @@ object TerminalTheme {
         )
     }
 
-    fun sharpBox(fill: Int, stroke: Int, strokePx: Int = -1): GradientDrawable =
+    fun sharpBox(
+        fill: Int, stroke: Int, strokePx: Int = -1, radiusDp: Float = 4f
+    ): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             val density = android.content.res.Resources.getSystem().displayMetrics.density
-            // Radius mockup 2px CSS ≈ 2dp (bukan 4px mentah).
-            cornerRadius = 2f * density
+            // Token radius tunggal persis mockup: sudut melembut, tetap kotak terminal.
+            cornerRadius = radiusDp * density
             setColor(fill)
             // Lebar bawaan 1dp seperti mockup, bukan piksel mentah.
             setStroke(if (strokePx < 0) (1f * density).toInt().coerceAtLeast(1) else strokePx, stroke)
@@ -83,8 +85,10 @@ object TerminalTheme {
         tv.includeFontPadding = false
     }
 
-    fun applySharpBorder(view: View, fill: Int, stroke: Int, strokePx: Int = -1) {
-        view.background = sharpBox(fill, stroke, strokePx)
+    fun applySharpBorder(
+        view: View, fill: Int, stroke: Int, strokePx: Int = -1, radiusDp: Float = 4f
+    ) {
+        view.background = sharpBox(fill, stroke, strokePx, radiusDp)
     }
 
     /** Tanda $ prompt berwarna amber, teks sesudahnya tetap warna dasar TextView. */

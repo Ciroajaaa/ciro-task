@@ -74,12 +74,14 @@ class TerminalBorderDrawable(
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     override fun draw(canvas: Canvas) {
         val r = RectF(bounds)
+        // borderPx = 1dp, jadi radius token mockup = 4 x borderPx.
+        val radius = 4f * borderPx
         p.style = Paint.Style.FILL; p.color = bg
-        canvas.drawRect(r, p)
+        canvas.drawRoundRect(r, radius, radius, p)
         p.style = Paint.Style.STROKE; p.strokeWidth = borderPx; p.color = borderColor
         p.pathEffect = dash?.let { DashPathEffect(it, 0f) }
         val h = borderPx / 2f
-        canvas.drawRect(h, h, r.right - h, r.bottom - h, p)
+        canvas.drawRoundRect(h, h, r.right - h, r.bottom - h, radius, radius, p)
         p.pathEffect = null
         if (underlineColor != null) {
             p.style = Paint.Style.FILL; p.color = underlineColor
@@ -181,6 +183,7 @@ class TaskFormActivity : AppCompatActivity() {
         }
     private fun dashedBg(): android.graphics.drawable.GradientDrawable =
         android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(4).toFloat()
             setColor(android.graphics.Color.TRANSPARENT)
             setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
         }

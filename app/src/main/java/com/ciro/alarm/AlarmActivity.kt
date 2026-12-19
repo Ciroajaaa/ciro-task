@@ -68,7 +68,7 @@ class AlarmActivity : AppCompatActivity() {
         fun dashedBox(fill: Int, stroke: Int): GradientDrawable =
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 4f
+                cornerRadius = dp(4).toFloat()
                 setColor(fill)
                 setStroke(dp(1), stroke, dp(5).toFloat(), dp(4).toFloat())
             }

@@ -793,7 +793,7 @@ class MainActivity : AppCompatActivity() {
         TerminalTheme.styleText(this, palette.fgMuted, 11.5f, false)
         background = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-            cornerRadius = 2f * resources.displayMetrics.density
+            cornerRadius = dp(4).toFloat()
             setColor(palette.surface)
             setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
         }
@@ -1241,6 +1241,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { setMargins(0, dp(6), 0, 0) }
             TerminalTheme.styleText(this, palette.fgMuted, 10.5f, false)
             background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(4).toFloat()
                 setColor(android.graphics.Color.TRANSPARENT)
                 setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
             }
@@ -1525,6 +1526,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { setMargins(0, 0, 0, dp(8)) }
             TerminalTheme.styleText(this, palette.fgMuted, 10.5f, false)
             background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(4).toFloat()
                 setColor(android.graphics.Color.TRANSPARENT)
                 setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
             }
@@ -1588,6 +1590,7 @@ class MainActivity : AppCompatActivity() {
         ).apply { setMargins(0, dp(8), 0, 0) }
         TerminalTheme.styleText(this, palette.fgMuted, 10.5f, false)
         background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(4).toFloat()
             setColor(android.graphics.Color.TRANSPARENT)
             setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
         }
@@ -1654,10 +1657,13 @@ class MainActivity : AppCompatActivity() {
             val seg = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                setBackgroundColor(
-                    if (on) mixColor(palette.bg, palette.amber, 0.12f)
-                    else android.graphics.Color.TRANSPARENT
-                )
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(4).toFloat()
+                    setColor(
+                        if (on) mixColor(palette.bg, palette.amber, 0.12f)
+                        else android.graphics.Color.TRANSPARENT
+                    )
+                }
                 setOnClickListener {
                     calMode = mode
                     settingsPrefs().edit().putString("cal_mode", mode).apply()
@@ -1811,7 +1817,10 @@ class MainActivity : AppCompatActivity() {
                         // tanpa font-padding ekstra (styleText juga mematikannya).
                         setPadding(dp(3), 0, dp(3), 0)
                         includeFontPadding = false
-                        setBackgroundColor(palette.accent)
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = dp(2).toFloat()
+                            setColor(palette.accent)
+                        }
                         TerminalTheme.styleText(this, palette.onAccent, 11f, true)
                     } else {
                         TerminalTheme.styleText(this, if (dim) palette.fgMuted else palette.fg, 11.5f, false)
@@ -2750,6 +2759,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(4).toFloat()
                 setColor(android.graphics.Color.TRANSPARENT)
                 setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
             }
@@ -2811,7 +2821,7 @@ class MainActivity : AppCompatActivity() {
         TerminalTheme.styleText(this, palette.accent, 12.2f, true)
         background = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-            cornerRadius = 2f * resources.displayMetrics.density
+            cornerRadius = dp(4).toFloat()
             setColor(android.graphics.Color.TRANSPARENT)
             setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
         }
@@ -2991,7 +3001,7 @@ class MainActivity : AppCompatActivity() {
                     .apply { setMargins(0, 0, dp(8), 0) }
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                    cornerRadius = 2f * resources.displayMetrics.density
+                    cornerRadius = dp(4).toFloat()
                     setColor(catColorOf(c.code, index))
                     setStroke(dp(1), palette.border)
                 }
@@ -3330,7 +3340,7 @@ class MainActivity : AppCompatActivity() {
                 ).apply { setMargins(0, 0, 0, dp(5)) }
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                    cornerRadius = 2f * resources.displayMetrics.density
+                    cornerRadius = dp(4).toFloat()
                     setColor(palette.surfaceAlt)
                     setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
                 }
@@ -3381,7 +3391,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { setMargins(0, dp(5), 0, 0) }
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                cornerRadius = 2f * resources.displayMetrics.density
+                cornerRadius = dp(4).toFloat()
                 setColor(palette.surfaceAlt)
                 setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
             }
@@ -3606,7 +3616,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { setMargins(0, dp(5), 0, dp(5)) }
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                cornerRadius = 2f * resources.displayMetrics.density
+                cornerRadius = dp(4).toFloat()
                 setColor(palette.surfaceAlt)
                 setStroke(dp(1), palette.border, dp(4).toFloat(), dp(3).toFloat())
             }

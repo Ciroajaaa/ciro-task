@@ -164,7 +164,7 @@ class RotatingBorderDrawable(
 
     override fun draw(canvas: Canvas) {
         val b = bounds
-        val r = 2f * density
+        val r = 4f * density
         val rect = RectF(b.left + density, b.top + density, b.right - density, b.bottom - density)
         canvas.drawRoundRect(rect, r, r, fillPaint)
         canvas.drawRoundRect(rect, r, r, basePaint)
