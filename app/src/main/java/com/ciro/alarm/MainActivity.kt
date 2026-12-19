@@ -1807,9 +1807,12 @@ class MainActivity : AppCompatActivity() {
                 headRow.addView(TextView(this).apply {
                     text = cellCal.get(Calendar.DAY_OF_MONTH).toString()
                     if (selected) {
-                        setPadding(dp(4), dp(1), dp(4), dp(1))
+                        // Badge tanggal terpilih ramping persis mockup: padding rapat,
+                        // tanpa font-padding ekstra (styleText juga mematikannya).
+                        setPadding(dp(3), 0, dp(3), 0)
+                        includeFontPadding = false
                         setBackgroundColor(palette.accent)
-                        TerminalTheme.styleText(this, palette.onAccent, 11.5f, true)
+                        TerminalTheme.styleText(this, palette.onAccent, 11f, true)
                     } else {
                         TerminalTheme.styleText(this, if (dim) palette.fgMuted else palette.fg, 11.5f, false)
                     }
