@@ -1,8 +1,14 @@
 package com.ciro.alarm.ui
 
+import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.SweepGradient
+import android.graphics.drawable.Drawable
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
@@ -13,6 +19,7 @@ import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.animation.LinearInterpolator
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -120,6 +127,68 @@ class DashedTagSpan(
 }
 
 /**
+ * Border nyala berputar untuk kartu task terdekat (eksperimen mockup):
+ * segmen hijau-amber (SweepGradient) mengelilingi kartu sambil glow.
+ * Sudut digerakkan animator di adapter; drawable ini hanya menggambar.
+ */
+class RotatingBorderDrawable(
+    private val fill: Int,
+    private val accent: Int,
+    private val amber: Int,
+    private val baseBorder: Int,
+    private val density: Float
+) : Drawable() {
+    var angle: Float = 0f
+        set(v) { field = v; invalidateSelf() }
+    private val fillPaint = Paint().apply { style = Paint.Style.FILL; color = fill }
+    private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = density; color = baseBorder
+    }
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private var gradient: SweepGradient? = null
+    private val matrix = Matrix()
+
+    override fun onBoundsChange(bounds: Rect) {
+        gradient = SweepGradient(
+            bounds.exactCenterX(), bounds.exactCenterY(),
+            intArrayOf(
+                ColorUtils.setAlphaComponent(accent, 0),
+                accent, amber,
+                ColorUtils.setAlphaComponent(amber, 0),
+                ColorUtils.setAlphaComponent(accent, 0)
+            ),
+            floatArrayOf(0f, 0.18f, 0.32f, 0.5f, 1f)
+        )
+    }
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        val r = 2f * density
+        val rect = RectF(b.left + density, b.top + density, b.right - density, b.bottom - density)
+        canvas.drawRoundRect(rect, r, r, fillPaint)
+        canvas.drawRoundRect(rect, r, r, basePaint)
+        val g = gradient ?: return
+        matrix.setRotate(angle, b.exactCenterX(), b.exactCenterY())
+        g.setLocalMatrix(matrix)
+        // Glow lebar redup di bawah garis terang 2dp.
+        glowPaint.shader = g
+        glowPaint.strokeWidth = 5f * density
+        glowPaint.alpha = 70
+        canvas.drawRoundRect(rect, r, r, glowPaint)
+        linePaint.shader = g
+        linePaint.strokeWidth = 2f * density
+        linePaint.alpha = 255
+        canvas.drawRoundRect(rect, r, r, linePaint)
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+}
+
+/**
  * Kartu task gaya mockup terminal + aksi geser:
  * - geser kanan penuh (>55% lebar) = auto selesai
  * - geser kiri penuh = hapus (undo di Snackbar pemanggil)
@@ -164,7 +233,9 @@ class TaskAdapter(
         h.longPressRunnable = null
         if (h.longPressHighlighted) {
             h.longPressHighlighted = false
-            TerminalTheme.applySharpBorder(
+            val rb = h.rotatingBorder
+            if (h.isNearest && rb != null) h.card.background = rb
+            else TerminalTheme.applySharpBorder(
                 h.card, palette.surface, palette.border, dp(h.card.context, 1)
             )
         }
@@ -173,9 +244,122 @@ class TaskAdapter(
     override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
         if (holder is TaskVH) {
             clearLongPressHighlight(holder)
+            stopNearestAnimation(holder)
             holder.boundTaskId = null
         }
         super.onViewRecycled(holder)
+    }
+
+    override fun onViewDetachedFromWindow(holder: RecyclerView.ViewHolder) {
+        if (holder is TaskVH) holder.nearestAnimator?.pause()
+        super.onViewDetachedFromWindow(holder)
+    }
+
+    override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) {
+        super.onViewAttachedToWindow(holder)
+        if (holder is TaskVH && holder.isNearest) holder.nearestAnimator?.resume()
+    }
+
+    /** Hentikan animasi terdekat dan kembalikan isi kartu terlihat penuh. */
+    private fun stopNearestAnimation(h: TaskVH) {
+        h.nearestAnimator?.cancel()
+        h.nearestAnimator = null
+        h.rotatingBorder = null
+        h.isNearest = false
+        h.countdownTv.alpha = 0f
+        h.countdownTv.visibility = View.GONE
+        listOf(h.checkTv, h.catTv, h.main, h.side).forEach { it.alpha = 1f }
+    }
+
+    private fun dueMillis(item: TaskItem): Long? {
+        if (item.isDone || item.wontDo || item.dateMillis <= 0 || item.timeHour < 0) return null
+        return java.util.Calendar.getInstance().apply {
+            timeInMillis = item.dateMillis
+            set(java.util.Calendar.HOUR_OF_DAY, item.timeHour)
+            set(java.util.Calendar.MINUTE, item.timeMinute.coerceAtLeast(0))
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    /** Posisi baris task belum selesai berikutnya yang paling dekat (satu saja,
+     *  walau task pinned tampil dobel di Ditandai + seksi tanggal). */
+    private fun nearestPosition(): Int {
+        val now = System.currentTimeMillis()
+        var bestPos = -1
+        var bestDue = Long.MAX_VALUE
+        rows.forEachIndexed { i, row ->
+            if (row is TaskRow.Task) {
+                val due = dueMillis(row.item)
+                if (due != null && due > now && due < bestDue) {
+                    bestDue = due; bestPos = i
+                }
+            }
+        }
+        return bestPos
+    }
+
+    private fun countdownLabel(due: Long): String {
+        val mins = ((due - System.currentTimeMillis()) / 60_000L).toInt()
+        return when {
+            mins < 1 -> "sebentar lagi"
+            mins < 60 -> "$mins menit lagi"
+            mins < 60 * 24 -> {
+                val jam = mins / 60; val sisa = mins % 60
+                if (sisa == 0) "$jam jam lagi" else "$jam jam $sisa menit lagi"
+            }
+            else -> {
+                val hari = mins / (60 * 24); val jam = (mins % (60 * 24)) / 60
+                if (jam == 0) "$hari hari lagi" else "$hari hari $jam jam lagi"
+            }
+        }
+    }
+
+    /**
+     * Border berputar + isi kartu bergantian memudar jadi tulisan gede
+     * hitung mundur lalu kembali, terus-menerus. Siklus 6 detik:
+     * isi 2,6 dtk -> memudar 0,4 -> hitung mundur 2,6 -> memudar 0,4.
+     * Overlay tidak clickable dan isi hanya alpha-nya yang berubah,
+     * jadi tinggi kartu tetap dan klik/geser tidak terganggu.
+     */
+    private fun startNearestAnimation(h: TaskVH, item: TaskItem) {
+        val due = dueMillis(item) ?: return
+        val ctx = h.frame.context
+        h.isNearest = true
+        val border = RotatingBorderDrawable(
+            palette.surface, palette.accent, palette.amber, palette.border,
+            ctx.resources.displayMetrics.density
+        )
+        h.rotatingBorder = border
+        h.card.background = border
+        h.countdownTv.visibility = View.VISIBLE
+        h.countdownTv.alpha = 0f
+        TerminalTheme.styleText(h.countdownTv, palette.accent, 20f, true)
+        var lastLabel = ""
+        val content = listOf(h.checkTv, h.catTv, h.main, h.side)
+        h.nearestAnimator = ValueAnimator.ofFloat(0f, 6000f).apply {
+            duration = 6000L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                if (h.boundTaskId != item.id) return@addUpdateListener
+                val t = anim.animatedValue as Float
+                border.angle = (t / 2400f * 360f) % 360f
+                val label = countdownLabel(due)
+                if (label != lastLabel) { lastLabel = label; h.countdownTv.text = label }
+                val countdownAlpha = when {
+                    t < 2600f -> 0f
+                    t < 3000f -> (t - 2600f) / 400f
+                    t < 5600f -> 1f
+                    else -> 1f - (t - 5600f) / 400f
+                }
+                h.countdownTv.alpha = countdownAlpha
+                // Ikuti kartu saat digeser biar tulisan tidak melayang di tempat.
+                h.countdownTv.translationX = h.card.translationX
+                content.forEach { it.alpha = 1f - countdownAlpha }
+            }
+            start()
+        }
     }
 
     class HeaderVH(
@@ -200,7 +384,10 @@ class TaskAdapter(
         val noteTv: TextView,
         val subsWrap: LinearLayout,
         val subsLine: DashedLineView,
-        val subsBox: LinearLayout
+        val subsBox: LinearLayout,
+        val main: LinearLayout,
+        val side: LinearLayout,
+        val countdownTv: TextView
     ) : RecyclerView.ViewHolder(frame) {
         // Untuk border hijau tahan-lama: callback tertunda harus bisa
         // dibatalkan saat jari lepas / ViewHolder dipakai ulang, dan tidak
@@ -208,6 +395,10 @@ class TaskAdapter(
         var boundTaskId: String? = null
         var longPressRunnable: Runnable? = null
         var longPressHighlighted: Boolean = false
+        // Animasi task terdekat: animator + drawable border berputar.
+        var nearestAnimator: ValueAnimator? = null
+        var rotatingBorder: RotatingBorderDrawable? = null
+        var isNearest: Boolean = false
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -308,15 +499,27 @@ class TaskAdapter(
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wrap)
             addView(checkTv); addView(catTv); addView(main); addView(side)
         }
+        // Tulisan gede hitung mundur task terdekat: overlay di atas kartu,
+        // tidak clickable (sentuhan tembus ke kartu), awalnya sembunyi.
+        val countdownTv = TextView(ctx).apply {
+            gravity = Gravity.CENTER
+            isClickable = false
+            isFocusable = false
+            alpha = 0f
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
         val frame = FrameLayout(ctx).apply {
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wrap)
                 .apply { setMargins(0, 0, 0, dp(ctx, 5)) }
-            addView(leftActions); addView(rightActions); addView(card)
+            addView(leftActions); addView(rightActions); addView(card); addView(countdownTv)
         }
         return TaskVH(
             frame, card, leftActions, rightActions, checkTv, catTv, titleTv,
             prioTv, recurTv, editTv, metaTv, meta2Tv, repeatTv, reminderTv,
-            noteTv, subsWrap, subsLine, subsBox
+            noteTv, subsWrap, subsLine, subsBox, main, side, countdownTv
         )
     }
 
@@ -344,13 +547,14 @@ class TaskAdapter(
                 else null
                 h.root.setOnClickListener(if (collapsible) View.OnClickListener { onHeaderClick(row.key) } else null)
             }
-            is TaskRow.Task -> bindTask(holder as TaskVH, row.item)
+            is TaskRow.Task -> bindTask(holder as TaskVH, row.item, position == nearestPosition())
         }
     }
 
-    private fun bindTask(h: TaskVH, item: TaskItem) {
+    private fun bindTask(h: TaskVH, item: TaskItem, isNearest: Boolean = false) {
         val ctx = h.frame.context
         clearLongPressHighlight(h)
+        stopNearestAnimation(h)
         h.boundTaskId = item.id
         h.card.translationX = 0f
         h.leftActions.visibility = View.INVISIBLE
@@ -579,6 +783,7 @@ class TaskAdapter(
         )
 
         attachSwipe(h, item)
+        if (isNearest) startNearestAnimation(h, item)
     }
 
     private fun repeatLabel(item: TaskItem): String {
