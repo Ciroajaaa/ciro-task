@@ -107,7 +107,20 @@ class AlarmService : Service() {
             }
             // Tombol 1 / tombol 2 dari pengaturan Profil > NOTIF.
             // Label sama di dua slot cukup tampil sekali.
-            listOf(btn1, btn2).distinct().forEachIndexed { i, label ->
+            // Pengecualian pengingat SEBELUM: pilihan SELESAI / OKE
+            // wajib ada dua-duanya di notif (sama kayak popup),
+            // karena OKE di situ yang menentukan bunyi lagi tepat
+            // waktu. Default tombolnya Selesai/Tunda, jadi tanpa
+            // ini Oke tidak muncul kecuali slot diganti manual.
+            // Pilihan Profil lain (mis. Tunda) tetap ikut sebagai
+            // tombol ketiga; tepat waktu tetap ikut pengaturan.
+            val early = task != null && !task.isDone && !task.wontDo &&
+                task.reminderMinutes > 0 && task.dateMillis > 0L &&
+                AlarmScheduler.dueMillis(task) > System.currentTimeMillis()
+            val labels = if (early)
+                (listOf("Selesai", "Oke") + listOf(btn1, btn2)).distinct().take(3)
+            else listOf(btn1, btn2).distinct()
+            labels.forEachIndexed { i, label ->
                 builder.addAction(0, label, actionPi(label, i, taskId, isTest))
             }
         } else {

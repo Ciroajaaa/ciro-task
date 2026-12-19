@@ -2957,7 +2957,7 @@ class MainActivity : AppCompatActivity() {
             "Selesai" -> "[x] SELESAI — dari notif"
             "Tunda" -> "snooze — notif ditunda dari bilah status"
             "Buka" -> "\$ buka task dari notif"
-            else -> "\$ notif dimatikan"
+            else -> "\$ oke — diamkan bunyi, pengingat sebelum bunyi lagi tepat waktu"
         })
         action1.setOnClickListener { notifActionToast(notifBtn1) }
         action2.setOnClickListener { notifActionToast(notifBtn2) }
