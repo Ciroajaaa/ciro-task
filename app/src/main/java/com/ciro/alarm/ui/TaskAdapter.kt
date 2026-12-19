@@ -211,7 +211,11 @@ class TaskAdapter(
     private val onSwipeDelete: (TaskItem) -> Unit,
     private val onPin: (TaskItem) -> Unit,
     private val onWontDo: (TaskItem) -> Unit,
-    private val onHeaderClick: (String) -> Unit = {}
+    private val onHeaderClick: (String) -> Unit = {},
+    // Jam task terdekat tiba selagi daftar terbuka: pemanggil me-refresh
+    // baris supaya border pindah ke task mendatang berikutnya dan tanda
+    // terlewat muncul, bukan tulisan "sebentar lagi" selamanya.
+    private val onNearestExpired: () -> Unit = {}
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     // Chip kategori yang sedang dibuka jadi nama penuh (PRI -> PRIBADI),
@@ -640,7 +644,7 @@ class TaskAdapter(
         // 5 catatan; 6 subtask. Baris kosong disembunyikan (GONE).
         h.metaTv.text = if (overdue) {
             // Tanggal/jam merah + "terlewat" di samping jamnya.
-            SpannableStringBuilder(dateStr + timeStr + " terlewat").apply {
+            SpannableStringBuilder(dateStr + timeStr + " Terlewat").apply {
                 setSpan(
                     ForegroundColorSpan(palette.danger),
                     0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE

@@ -1,6 +1,8 @@
 package com.ciro.alarm
 
 import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.app.AlarmManager
 import android.app.AlertDialog
 import android.app.NotificationManager
@@ -810,9 +812,29 @@ class MainActivity : AppCompatActivity() {
         return due.timeInMillis < System.currentTimeMillis()
     }
 
-    /** Meta dengan bagian tanggal/jam (mulai [redFrom]) merah bold + " terlewat". */
+    /** Task "Next": belum selesai/SKIP, berjam, jatuh tempo mendatang
+     *  paling dekat. Yang sudah lewat bukan Next (itu terlewat). */
+    private fun isNextTask(t: TaskItem): Boolean {
+        if (t.isDone || t.wontDo || t.dateMillis <= 0 || t.timeHour < 0) return false
+        val now = System.currentTimeMillis()
+        fun dueOf(x: TaskItem): Long? {
+            if (x.isDone || x.wontDo || x.dateMillis <= 0 || x.timeHour < 0) return null
+            return Calendar.getInstance().apply {
+                timeInMillis = x.dateMillis
+                set(Calendar.HOUR_OF_DAY, x.timeHour)
+                set(Calendar.MINUTE, x.timeMinute.coerceAtLeast(0))
+                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }.timeInMillis.takeIf { it > now }
+        }
+        val myDue = dueOf(t) ?: return false
+        return repo.getTasks().none { other ->
+            other.id != t.id && (dueOf(other)?.let { it < myDue } == true)
+        }
+    }
+
+    /** Meta dengan bagian tanggal/jam (mulai [redFrom]) merah bold + " Terlewat". */
     private fun overdueMeta(prefix: String, dateTime: String): CharSequence =
-        android.text.SpannableStringBuilder(prefix + dateTime + " terlewat").apply {
+        android.text.SpannableStringBuilder(prefix + dateTime + " Terlewat").apply {
             setSpan(ForegroundColorSpan(palette.danger), prefix.length, length,
                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             setSpan(StyleSpan(Typeface.BOLD), prefix.length, length,
@@ -1842,6 +1864,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { setMargins(0, dp(6), 0, 0) }
         }
         val overdue = isOverdue(t)
+        val isNext = isNextTask(t)
         row.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             minimumWidth = dp(48)
@@ -1853,6 +1876,7 @@ class MainActivity : AppCompatActivity() {
                 TerminalTheme.styleText(
                     this,
                     when {
+                        t.isDone -> palette.fgMuted
                         overdue -> palette.danger
                         t.timeHour >= 0 -> palette.amber
                         else -> palette.fgMuted
@@ -1860,11 +1884,34 @@ class MainActivity : AppCompatActivity() {
                     11f, true
                 )
             })
-            if (overdue) addView(TextView(this@MainActivity).apply {
-                text = "terlewat"
+            // Label kecil di bawah jam: selesai (abu-abu) / terlewat
+            // (merah) / Next (oren, ikut berkedip bareng jamnya).
+            val subLabel = when {
+                t.isDone -> "selesai" to palette.fgMuted
+                overdue -> "Terlewat" to palette.danger
+                isNext -> "Next" to palette.amber
+                else -> null
+            }
+            if (subLabel != null) addView(TextView(this@MainActivity).apply {
+                text = subLabel.first
                 setPadding(0, dp(2), 0, 0)
-                TerminalTheme.styleText(this, palette.danger, 8.5f, true)
+                TerminalTheme.styleText(this, subLabel.second, 8.5f, true)
             })
+            if (isNext) {
+                // Jam + "Next" berkedip oren; animator mati saat baris
+                // lepas dari layar (refresh/pindah tab) biar tidak bocor.
+                val blink = ObjectAnimator.ofFloat(this, "alpha", 1f, 0.25f).apply {
+                    duration = 530
+                    repeatMode = ValueAnimator.REVERSE
+                    repeatCount = ValueAnimator.INFINITE
+                }
+                addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) { blink.start() }
+                    override fun onViewDetachedFromWindow(v: View) {
+                        blink.cancel(); v.alpha = 1f
+                    }
+                })
+            }
         })
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
