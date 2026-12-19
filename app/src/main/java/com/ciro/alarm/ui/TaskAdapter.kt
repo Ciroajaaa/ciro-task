@@ -43,10 +43,7 @@ sealed class TaskRow {
         val title: String, val count: Int, val collapsed: Boolean = false,
         val key: String = title
     ) : TaskRow()
-    // isPreview = pratinjau kejadian berikutnya dari task berulang
-    // (ala TickTick), bukan task tersimpan: hanya untuk dilihat/diedit,
-    // aksi yang mengubah data dimatikan di bindTask/attachSwipe.
-    data class Task(val item: TaskItem, val isPreview: Boolean = false) : TaskRow()
+    data class Task(val item: TaskItem) : TaskRow()
 }
 
 class DashedLineView(ctx: android.content.Context, private val vertical: Boolean = false) : View(ctx) {
@@ -309,7 +306,7 @@ class TaskAdapter(
         var bestPos = -1
         var bestDue = Long.MAX_VALUE
         rows.forEachIndexed { i, row ->
-            if (row is TaskRow.Task && !row.isPreview) {
+            if (row is TaskRow.Task) {
                 val due = dueMillis(row.item)
                 if (due != null && due > now && due < bestDue) {
                     bestDue = due; bestPos = i
@@ -583,15 +580,11 @@ class TaskAdapter(
                 else null
                 h.root.setOnClickListener(if (collapsible) View.OnClickListener { onHeaderClick(row.key) } else null)
             }
-            is TaskRow.Task -> bindTask(
-                holder as TaskVH, row.item, position == nearestPosition(), row.isPreview
-            )
+            is TaskRow.Task -> bindTask(holder as TaskVH, row.item, position == nearestPosition())
         }
     }
 
-    private fun bindTask(
-        h: TaskVH, item: TaskItem, isNearest: Boolean = false, isPreview: Boolean = false
-    ) {
+    private fun bindTask(h: TaskVH, item: TaskItem, isNearest: Boolean = false) {
         val ctx = h.frame.context
         clearLongPressHighlight(h)
         stopNearestAnimation(h)
@@ -603,12 +596,7 @@ class TaskAdapter(
 
         h.checkTv.text = if (item.isDone) "[x]" else "[ ]"
         TerminalTheme.styleText(h.checkTv, if (item.isDone) palette.amber else palette.accent, 13f, true)
-        // Preview kejadian berikutnya tidak boleh dicentang: item-nya
-        // salinan bertanggal masa depan, mencentangnya akan menimpa
-        // task asli. Tap kartu/edit tetap membuka task asli.
-        h.checkTv.alpha = if (isPreview) 0.45f else 1f
-        h.checkTv.isClickable = !isPreview
-        h.checkTv.setOnClickListener(if (isPreview) null else View.OnClickListener { onToggleDone(item) })
+        h.checkTv.setOnClickListener { onToggleDone(item) }
 
         // Chip = 3 huruf pertama nama kategori (pribadi -> PRI, bukan kode
         // internal DEF). Klik chip memanjang jadi nama penuh PRIBADI di
@@ -717,7 +705,6 @@ class TaskAdapter(
             )
         }
         if (item.pinned) addTag("📌", palette.amber)
-        if (isPreview) addTag("[berikutnya]", palette.amber)
         if (item.wontDo) addTag("[SKIP · tidak dilakukan]", palette.accent)
         h.meta2Tv.text = sb2
         h.meta2Tv.visibility = if (sb2.isEmpty()) View.GONE else View.VISIBLE
@@ -767,11 +754,7 @@ class TaskAdapter(
                 }
                 text = s
                 setPadding(0, if (i == 0) 0 else dp(ctx, 3), 0, 0)
-                isClickable = !isPreview
-                setOnClickListener(
-                    if (isPreview) null
-                    else View.OnClickListener { onToggleSubtask(item, st.id) }
-                )
+                setOnClickListener { onToggleSubtask(item, st.id) }
             }
             TerminalTheme.styleText(tv, palette.fg, 11.5f, false)
             h.subsBox.addView(tv)
@@ -821,20 +804,18 @@ class TaskAdapter(
         }
         configureSwipeActions(
             h.leftActions,
-            if (isPreview) listOf("none", "none")
-            else listOf(swipeSlot("right", 0, "selesai"), swipeSlot("right", 1, "tanggal"))
+            listOf(swipeSlot("right", 0, "selesai"), swipeSlot("right", 1, "tanggal"))
         )
         configureSwipeActions(
             h.rightActions,
-            if (isPreview) listOf("none", "none", "none")
-            else listOf(
+            listOf(
                 swipeSlot("left", 0, "wontdo"),
                 swipeSlot("left", 1, "pin"),
                 swipeSlot("left", 2, "hapus")
             )
         )
 
-        attachSwipe(h, item, isPreview)
+        attachSwipe(h, item)
         if (isNearest) startNearestAnimation(h, item)
     }
 
@@ -860,7 +841,7 @@ class TaskAdapter(
         h.rightActions.visibility = View.INVISIBLE
     }
 
-    private fun attachSwipe(h: TaskVH, item: TaskItem, isPreview: Boolean = false) {
+    private fun attachSwipe(h: TaskVH, item: TaskItem) {
         var downX = 0f
         var downY = 0f
         var downTime = 0L
@@ -977,9 +958,7 @@ class TaskAdapter(
                         return@setOnTouchListener false
                     }
 
-                    // Preview tidak bisa digeser (geser penuh = selesai/
-                    // hapus task asli); tap bersih tetap membuka edit.
-                    if (!isPreview && !dragging && abs(dx) > touchSlop && abs(dx) > abs(dy)) {
+                    if (!dragging && abs(dx) > touchSlop && abs(dx) > abs(dy)) {
                         dragging = true
                         v.parent?.requestDisallowInterceptTouchEvent(true)
                     }

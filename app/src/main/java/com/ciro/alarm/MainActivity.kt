@@ -54,9 +54,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.ciro.alarm.data.RepeatUnit
 import com.ciro.alarm.data.TaskItem
-import com.ciro.alarm.data.completeOccurrence
 import com.ciro.alarm.data.TaskRepository
 import com.ciro.alarm.data.TerminalThemeMode
 import com.ciro.alarm.data.deleteCategory
@@ -528,7 +526,11 @@ class MainActivity : AppCompatActivity() {
             rows = emptyList(), palette = palette,
             categoryName = { code -> repo.getCategories().find { it.code == code }?.name ?: code },
             onToggleDone = { t ->
-                applyToggleDone(t)
+                val updated = t.copy(
+                    isDone = !t.isDone,
+                    completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
+                )
+                repo.upsertTask(updated); AlarmScheduler.schedule(this, updated)
                 refreshTaskRows(); renderChips()
             },
             onToggleSubtask = { t, subId ->
@@ -540,7 +542,8 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this, TaskFormActivity::class.java).putExtra("task_id", t.id))
             },
             onSwipeComplete = { t ->
-                applyComplete(t)
+                val doneTask = t.copy(isDone = true, completedAtMillis = System.currentTimeMillis())
+                repo.upsertTask(doneTask); AlarmScheduler.cancel(this, doneTask)
                 refreshTaskRows(); renderChips()
                 Snackbar.make(root, "[x] ${t.title}", Snackbar.LENGTH_SHORT).show()
             },
@@ -670,78 +673,47 @@ class MainActivity : AppCompatActivity() {
             .thenBy { it.timeHour < 0 }
             .thenBy { it.timeHour }
             .thenBy { it.timeMinute }
-        val taskComparator: Comparator<TaskItem> = when (sortMode) {
-            // Mode prioritas/kategori pilihan user sendiri lewat
-            // filter: kunci itu tetap utama, jam jadi penentu
-            // berikutnya. Mode tanggal (default) murni waktu —
-            // pin tidak melompat ke atas, task pinned sudah punya
-            // seksi Ditandai sendiri.
-            "prioritas" -> compareByDescending<TaskItem> { it.priority }
-                .then(byDueTime)
-            "kategori" -> compareBy<TaskItem> { it.categoryCode }
-                .then(byDueTime)
-            else -> byDueTime
-        }
         val all = repo.getTasks()
             .filter { currentCat == "ALL" || it.categoryCode == currentCat }
             .filter {
                 searchQuery.isEmpty() || it.title.contains(searchQuery, true) ||
                     it.notes.contains(searchQuery, true)
             }
-            .sortedWith(taskComparator)
+            .sortedWith(
+                when (sortMode) {
+                    // Mode prioritas/kategori pilihan user sendiri lewat
+                    // filter: kunci itu tetap utama, jam jadi penentu
+                    // berikutnya. Mode tanggal (default) murni waktu —
+                    // pin tidak melompat ke atas, task pinned sudah punya
+                    // seksi Ditandai sendiri.
+                    "prioritas" -> compareByDescending<TaskItem> { it.priority }
+                        .then(byDueTime)
+                    "kategori" -> compareBy<TaskItem> { it.categoryCode }
+                        .then(byDueTime)
+                    else -> byDueTime
+                }
+            )
         // Pengelompokan ala TickTick (Bahasa Indonesia). Task selesai /
         // wontDo hanya masuk Selesai, tidak dobel di seksi tanggal.
         // Task pinned yang masih terbuka tampil di Ditandai DAN tetap
         // tampil di seksi tanggalnya (atau Tanpa Tanggal).
         val open = all.filter { !it.isDone && !it.wontDo }
         val dated = open.filter { it.dateMillis > 0 }
-        // Pratinjau semua kejadian berulang dalam 7 hari ke depan ala
-        // TickTick, bukan cuma kejadian berikutnya (mis. Absen Pagi
-        // Sen..Jum: kartu Sabtu terlewat tetap di Hari Ini, lalu kartu
-        // Senin, Selasa, Rabu, Kamis, dan Jumat ikut tampil di seksi
-        // tanggalnya). Kejadian asli yang sudah tampil tidak didobel.
-        // Hanya pratinjau tampilan — tidak disimpan, alarm tidak berubah.
-        // Satu kartu pratinjau per kejadian: seri dobel (judul+kategori+
-        // tanggal+jam sama) tidak menampilkan pratinjau dobel. Kategori
-        // dan jam ikut kunci, jadi Absen Sore PRI 16:00 dan MAM 15:30
-        // tetap dua kartu berbeda seperti seharusnya.
-        val previews = dated.flatMap {
-            recurringPreviews(it, todayEnd, tujuhHariEnd)
-        }.distinctBy {
-            listOf(it.title.lowercase(), it.categoryCode, startOfDay(it.dateMillis),
-                it.timeHour, it.timeMinute)
-        }
-        fun withPreviews(
-            items: List<TaskItem>, inRange: (Long) -> Boolean
-        ): List<Pair<TaskItem, Boolean>> =
-            (items.map { it to false } +
-                previews.filter { inRange(it.dateMillis) }.map { it to true })
-                .sortedWith(compareBy(taskComparator) { it.first })
-        val ditandai = open.filter { it.pinned }.map { it to false }
+        val ditandai = open.filter { it.pinned }
         val hariIni = dated.filter { it.dateMillis < todayEnd } // termasuk lewat jatuh tempo
-            .map { it to false }
-        val besok = withPreviews(
-            dated.filter { it.dateMillis in todayEnd until besokEnd }
-        ) { it in todayEnd until besokEnd }
-        val tujuhHari = withPreviews(
-            dated.filter { it.dateMillis in besokEnd until tujuhHariEnd }
-        ) { it in besokEnd until tujuhHariEnd }
+        val besok = dated.filter { it.dateMillis in todayEnd until besokEnd }
+        val tujuhHari = dated.filter { it.dateMillis in besokEnd until tujuhHariEnd }
         val nanti = dated.filter { it.dateMillis >= tujuhHariEnd }
-            .map { it to false }
-        val tanpaTanggal = open.filter { it.dateMillis <= 0 }.map { it to false }
-        val selesai = all.filter { it.isDone || it.wontDo }.map { it to false }
+        val tanpaTanggal = open.filter { it.dateMillis <= 0 }
+        val selesai = all.filter { it.isDone || it.wontDo }
         val rows = mutableListOf<TaskRow>()
         // Seksi bisa dilipat; state tersimpan di prefs dengan kunci stabil
         // (collapse_task_<key>), judul tampil Bahasa Indonesia.
-        fun addSection(
-            key: String, title: String, items: List<Pair<TaskItem, Boolean>>
-        ) {
+        fun addSection(key: String, title: String, items: List<TaskItem>) {
             if (items.isEmpty()) return
             val collapsed = settingsPrefs().getBoolean("collapse_task_$key", false)
             rows += TaskRow.Header(title, items.size, collapsed, key)
-            if (!collapsed) items.forEach { (item, isPreview) ->
-                rows += TaskRow.Task(item, isPreview)
-            }
+            if (!collapsed) items.forEach { rows += TaskRow.Task(it) }
         }
         addSection("ditandai", "Ditandai", ditandai)
         addSection("hari_ini", "Hari Ini", hariIni)
@@ -752,104 +724,6 @@ class MainActivity : AppCompatActivity() {
         addSection("Selesai", "Selesai", selesai)
         if (rows.isEmpty()) rows += TaskRow.Header("kosong — \$ +add buat task baru", 0)
         ad.update(rows, palette)
-    }
-
-    /**
-     * Salinan pratinjau semua kejadian task berulang setelah hari ini
-     * sampai batas 7 hari ke depan ([previewEnd] eksklusif, yaitu awal
-     * hari ke-+8). Task yang terlewat beberapa hari dimulai dari
-     * kejadian pertama setelah hari ini, bukan tanggal lampau. Kalau
-     * kejadian aslinya sendiri masih mendatang dan sudah tampil sebagai
-     * kartu asli, kejadian itu dilewati supaya tidak dobel; kejadian
-     * sesudahnya tetap dipratinjau. Murni tampilan: tidak disimpan ke
-     * repo dan tidak menyentuh alarm.
-     */
-    private fun recurringPreviews(
-        t: TaskItem, todayEnd: Long, previewEnd: Long
-    ): List<TaskItem> {
-        if (t.repeatUnit == RepeatUnit.NONE || t.dateMillis <= 0) {
-            return emptyList()
-        }
-        val originalDay = startOfDay(t.dateMillis)
-        var day = originalDay
-        var guard = 0
-        while (day < todayEnd && guard < 1000) {
-            day = advanceRecurringDay(t, day) ?: return emptyList()
-            guard++
-        }
-        // Kartu asli mendatang sudah tampil sendiri; mulai pratinjau
-        // dari kejadian berikutnya.
-        if (day == originalDay) {
-            day = advanceRecurringDay(t, day) ?: return emptyList()
-        }
-        val result = mutableListOf<TaskItem>()
-        guard = 0
-        while (day < previewEnd && guard < 64) {
-            val previewMillis = Calendar.getInstance().apply {
-                timeInMillis = day
-                if (t.timeHour >= 0) {
-                    set(Calendar.HOUR_OF_DAY, t.timeHour)
-                    set(Calendar.MINUTE, t.timeMinute.coerceAtLeast(0))
-                } else {
-                    // Tanpa jam eksplisit: pertahankan jam yang menempel di
-                    // dateMillis asli, jangan jatuh ke tengah malam.
-                    val orig = Calendar.getInstance().apply { timeInMillis = t.dateMillis }
-                    set(Calendar.HOUR_OF_DAY, orig.get(Calendar.HOUR_OF_DAY))
-                    set(Calendar.MINUTE, orig.get(Calendar.MINUTE))
-                }
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            // Kategori/jam/pengulangan persis task asli; hanya tanggal
-            // kejadian ini yang berubah.
-            result += t.copy(dateMillis = previewMillis, snoozeUntilMillis = 0L)
-            day = advanceRecurringDay(t, day) ?: break
-            guard++
-        }
-        return result
-    }
-
-    /** Awal hari kejadian berikutnya setelah [fromDay] (awal hari). */
-    private fun advanceRecurringDay(t: TaskItem, fromDay: Long): Long? {
-        val interval = t.repeatInterval.coerceAtLeast(1)
-        val cal = Calendar.getInstance().apply { timeInMillis = fromDay }
-        when (t.repeatUnit) {
-            RepeatUnit.NONE -> return null
-            RepeatUnit.DAY -> {
-                cal.add(Calendar.DAY_OF_YEAR, interval)
-                // Hari kerja / hari pilihan: lompat hari yang tidak dipilih
-                // (Sabtu -> Senin untuk Sen..Jum).
-                if (t.repeatDays.isNotEmpty()) {
-                    var guard = 0
-                    while (cal.get(Calendar.DAY_OF_WEEK) !in t.repeatDays && guard < 7) {
-                        cal.add(Calendar.DAY_OF_YEAR, 1)
-                        guard++
-                    }
-                }
-            }
-            RepeatUnit.WEEK -> {
-                if (t.repeatDays.isEmpty()) {
-                    cal.add(Calendar.WEEK_OF_YEAR, interval)
-                } else {
-                    // Offset Senin=0 .. Minggu=6.
-                    fun offset(day: Int) = (day + 5) % 7
-                    val current = offset(cal.get(Calendar.DAY_OF_WEEK))
-                    val selected = t.repeatDays.map { offset(it) }.sorted()
-                    val laterThisWeek = selected.firstOrNull { it > current }
-                    if (laterThisWeek != null) {
-                        cal.add(Calendar.DAY_OF_YEAR, laterThisWeek - current)
-                    } else {
-                        cal.add(
-                            Calendar.DAY_OF_YEAR,
-                            interval * 7 - current + selected.first()
-                        )
-                    }
-                }
-            }
-            RepeatUnit.MONTH -> cal.add(Calendar.MONTH, interval)
-            RepeatUnit.YEAR -> cal.add(Calendar.YEAR, interval)
-        }
-        return startOfDay(cal.timeInMillis)
     }
 
 
@@ -1119,33 +993,13 @@ class MainActivity : AppCompatActivity() {
         return card
     }
 
-    /**
-     * Selesaikan satu kejadian: task berulang maju ke kejadian
-     * berikutnya (tidak hilang / tidak tuntas serinya), kejadian
-     * yang dicentang tercatat di Selesai. Alarm dihitung ulang
-     * untuk kejadian berikutnya — bukan cancel, karena id serinya
-     * sama dengan kejadian berikutnya itu.
-     */
-    private fun applyComplete(t: TaskItem): TaskItem {
-        val result = t.completeOccurrence(System.currentTimeMillis())
-        result.next?.let { repo.upsertTask(it) }
-        repo.upsertTask(result.completed)
-        val active = result.next ?: result.completed
-        AlarmScheduler.schedule(this, active)
-        return active
-    }
-
-    /** Centang [ ]/[x]: selesai = [applyComplete], lepas centang = aktif lagi. */
-    private fun applyToggleDone(t: TaskItem): TaskItem {
-        if (!t.isDone) return applyComplete(t)
-        val updated = t.copy(isDone = false, completedAtMillis = 0L)
+    private fun toggleTaskDone(t: TaskItem) {
+        val updated = t.copy(
+            isDone = !t.isDone,
+            completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
+        )
         repo.upsertTask(updated)
         AlarmScheduler.schedule(this, updated)
-        return updated
-    }
-
-    private fun toggleTaskDone(t: TaskItem) {
-        applyToggleDone(t)
         renderPage()
     }
 
@@ -1207,8 +1061,14 @@ class MainActivity : AppCompatActivity() {
         val byQuad = tasks.groupBy { quadrantOf(it) }
 
         fun toggleDone(t: TaskItem) {
-            applyToggleDone(t)
-            toastInfo(if (!t.isDone) "[x] ${t.title} selesai" else "[ ] ${t.title} aktif lagi")
+            val updated = t.copy(
+                isDone = !t.isDone,
+                completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
+            )
+            repo.upsertTask(updated)
+            if (updated.isDone) AlarmScheduler.cancel(this, updated)
+            else AlarmScheduler.schedule(this, updated)
+            toastInfo(if (updated.isDone) "[x] ${t.title} selesai" else "[ ] ${t.title} aktif lagi")
             renderPage()
         }
 
@@ -1416,8 +1276,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleCalTask(t: TaskItem) {
-        applyToggleDone(t)
-        toastInfo(if (!t.isDone) "[x] ${t.title} selesai" else "[ ] ${t.title} aktif lagi")
+        val updated = t.copy(
+            isDone = !t.isDone,
+            completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
+        )
+        repo.upsertTask(updated)
+        if (updated.isDone) AlarmScheduler.cancel(this, updated) else AlarmScheduler.schedule(this, updated)
+        toastInfo(if (updated.isDone) "[x] ${t.title} selesai" else "[ ] ${t.title} aktif lagi")
         renderPage()
     }
 
