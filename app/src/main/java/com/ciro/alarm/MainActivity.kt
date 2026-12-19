@@ -1448,7 +1448,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Mode Daftar persis mockup: label --daftar, grid bintang, TASK tanggal, SEMUA TASK sebulan berkelompok. */
+    /** Mode Daftar: grid bintang, TASK tanggal, SEMUA TASK sebulan berkelompok. */
     private fun calDaftarView(): View {
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val idLocale = Locale("id", "ID")
@@ -1456,22 +1456,6 @@ class MainActivity : AppCompatActivity() {
             .filter { it.dateMillis > 0 && calSameMonth(it.dateMillis, calCursorDay) }
             .sortedWith(compareBy({ startOfDay(it.dateMillis) }, { it.timeHour < 0 }, { it.timeHour }, { it.timeMinute }))
 
-        // $ cal --daftar Januari 2027 · 7 task — geser / tombol ‹ › buat ganti bulan
-        wrap.addView(TextView(this).apply {
-            val sb = android.text.SpannableStringBuilder("$")
-            sb.setSpan(ForegroundColorSpan(palette.amber), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sb.append(" cal --daftar " +
-                SimpleDateFormat("MMMM yyyy", idLocale).format(Date(calCursorDay)) + " · ")
-            val n = sb.length
-            sb.append("${monthTasks.size} task")
-            sb.setSpan(ForegroundColorSpan(palette.accent), n, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sb.setSpan(StyleSpan(Typeface.BOLD), n, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sb.append(" — geser / tombol ‹ › buat ganti bulan")
-            text = sb
-            setLineSpacing(0f, 1.4f)
-            setPadding(dp(1), 0, 0, dp(6))
-            TerminalTheme.styleText(this, palette.fgMuted, 11f, false)
-        })
         wrap.addView(calStarGrid())
         wrap.addView(calDayTimeline())
 
@@ -1580,24 +1564,8 @@ class MainActivity : AppCompatActivity() {
     /** Grid Bulan: MIN..SAB, sel tinggi, angka kiri atas, chip judul warna kategori (maks 3 + "+N lagi"). */
     private fun calMonthGrid(): View {
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val idLocale = Locale("id", "ID")
         val cursor = Calendar.getInstance().apply { timeInMillis = calCursorDay }
         val cursorMonth = cursor.get(Calendar.MONTH)
-        val monthCount = repo.getTasks().count { it.dateMillis > 0 && calSameMonth(it.dateMillis, calCursorDay) }
-
-        // $ cal --bulan Desember 2026 · 35 task
-        wrap.addView(TextView(this).apply {
-            val s = android.text.SpannableStringBuilder("$")
-            s.setSpan(ForegroundColorSpan(palette.amber), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            s.append(" cal --bulan ${SimpleDateFormat("MMMM yyyy", idLocale).format(Date(calCursorDay))} · ")
-            val n = s.length
-            s.append("$monthCount task")
-            s.setSpan(ForegroundColorSpan(palette.accent), n, s.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            s.setSpan(StyleSpan(Typeface.BOLD), n, s.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            text = s
-            setPadding(dp(1), 0, 0, dp(6))
-            TerminalTheme.styleText(this, palette.fgMuted, 11f, false)
-        })
 
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf("MIN", "SEN", "SEL", "RAB", "KAM", "JUM", "SAB").forEachIndexed { i, d ->
