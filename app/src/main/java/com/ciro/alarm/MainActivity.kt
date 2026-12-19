@@ -89,6 +89,8 @@ class MainActivity : AppCompatActivity() {
     private var headerTitle: TextView? = null
     // Label jam sekarang di Kalender Harian ikut berkedip.
     private var calNowHourLabel: TextView? = null
+    // Header "$ now <tanggal>, HH:mm" Kalender: jamnya jalan terus.
+    private var calNowLabel: TextView? = null
     private var cursorOn = true
     private val cursorHandler = Handler(Looper.getMainLooper())
     private val cursorBlink = object : Runnable {
@@ -98,6 +100,7 @@ class MainActivity : AppCompatActivity() {
                 if (cursorOn) " \$ ciro@task:~_" else " \$ ciro@task:~ ", palette
             )
             calNowHourLabel?.alpha = if (cursorOn) 1f else 0.15f
+            if (::palette.isInitialized) calNowLabel?.text = calNowText()
             cursorHandler.postDelayed(this, 530)
         }
     }
@@ -425,6 +428,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderPage() {
         content.removeAllViews()
         adapter = null; chipRow = null
+        calNowLabel = null; calNowHourLabel = null
         when (page) {
             "Tasks" -> content.addView(tasksPage())
             "Kalender" -> content.addView(kalenderPage())
@@ -1167,6 +1171,14 @@ class MainActivity : AppCompatActivity() {
         renderPage()
     }
 
+    /** "$ now 19 Desember 2026, 07:11" — tanggal & jam sekarang, diperbarui handler kedip. */
+    private fun calNowText(): CharSequence {
+        val s = android.text.SpannableStringBuilder("$ now ")
+        s.setSpan(ForegroundColorSpan(palette.amber), 0, 6, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        s.append(SimpleDateFormat("d MMMM yyyy, HH:mm", Locale("id", "ID")).format(Date()))
+        return s
+    }
+
     /** Geser ‹ › / swipe: Harian pindah hari, Bulan & Daftar pindah bulan (tanggal terpilih ikut). */
     private fun calNavigate(delta: Int) {
         if (calMode == "harian") {
@@ -1291,35 +1303,30 @@ class MainActivity : AppCompatActivity() {
     private fun kalenderPage(): View {
         val frame = FrameLayout(this)
         val box = pageBox()
-        val idLocale = Locale("id", "ID")
         calMode = settingsPrefs().getString("cal_mode", calMode) ?: calMode
         calNowAnchor = null
         calNowHourLabel = null
+        calNowLabel = null
 
-        // $ cal 18 Desember 2026  [‹] [›]
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        // $ now 19 Desember 2026, 07:11 — jam jalan; klik = balik ke bulan/hari sekarang
+        // di mode Bulan, Harian, maupun Daftar, sejauh apa pun sudah digeser.
+        box.addView(TextView(this).apply {
+            text = calNowText()
+            setPadding(dp(10), dp(9), dp(10), dp(9))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, dp(2), 0, dp(8)) }
-        }
-        top.addView(TextView(this).apply {
-            val s = android.text.SpannableStringBuilder("$ cal ")
-            s.setSpan(ForegroundColorSpan(palette.amber), 0, 5, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            s.append(SimpleDateFormat("d MMMM yyyy", idLocale).format(Date(calSelectedDay)))
-            text = s
-            setPadding(dp(10), dp(9), dp(10), dp(9))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            isClickable = true
+            isFocusable = true
             TerminalTheme.styleText(this, palette.accent, 13f, true)
             TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
+            setOnClickListener {
+                calSelectedDay = startOfDay(System.currentTimeMillis())
+                calCursorDay = calSelectedDay
+                renderPage()
+            }
+            calNowLabel = this
         })
-        listOf("‹" to -1, "›" to 1).forEach { (sym, delta) ->
-            val b = topBarTextBtn(sym) { calNavigate(delta) }
-            (b.layoutParams as? LinearLayout.LayoutParams)?.setMargins(dp(6), 0, 0, 0)
-            top.addView(b)
-        }
-        box.addView(top)
         box.addView(calModeSelector())
 
         box.addView(calSwipeHint())
