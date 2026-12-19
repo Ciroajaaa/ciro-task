@@ -1695,6 +1695,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Grid Bulan: MIN..SAB, sel tinggi, angka kiri atas, chip judul warna kategori (maks 3 + "+N lagi"). */
+    /** Baris titik bulat warna kategori (maks 3), persis mockup. */
+    private fun calDotsRow(
+        occs: List<CalOcc>,
+        dark: Boolean = false,
+        center: Boolean = false
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = if (center) Gravity.CENTER
+                      else Gravity.END or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                if (center) ViewGroup.LayoutParams.MATCH_PARENT
+                else ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { if (center) setMargins(0, dp(3), 0, 0) }
+        }
+        occs.take(3).forEachIndexed { i, occ ->
+            row.addView(View(this).apply {
+                val size = dp(6)
+                layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                    if (i > 0) setMargins(dp(3), 0, 0, 0)
+                }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(if (dark) palette.onAccent else catColor(occ.task.categoryCode))
+                }
+                contentDescription = categoryNameOf(occ.task.categoryCode)
+            })
+        }
+        return row
+    }
+
     private fun calMonthGrid(): View {
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val cursor = Calendar.getInstance().apply { timeInMillis = calCursorDay }
@@ -1752,8 +1784,15 @@ class MainActivity : AppCompatActivity() {
                     )
                     setOnClickListener { calSelectedDay = cellDay; calCursorDay = cellDay; renderPage() }
                 }
-                // Angka kiri atas; terpilih = badge hijau teks gelap.
-                cell.addView(TextView(this).apply {
+                // Angka kiri atas + dot kategori kanan atas; terpilih = badge hijau teks gelap.
+                val headRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                }
+                headRow.addView(TextView(this).apply {
                     text = cellCal.get(Calendar.DAY_OF_MONTH).toString()
                     if (selected) {
                         setPadding(dp(4), dp(1), dp(4), dp(1))
@@ -1763,6 +1802,11 @@ class MainActivity : AppCompatActivity() {
                         TerminalTheme.styleText(this, if (dim) palette.fgMuted else palette.fg, 11.5f, false)
                     }
                 })
+                headRow.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                })
+                headRow.addView(calDotsRow(dayTasks))   // dot warna kategori, kanan atas
+                cell.addView(headRow)
                 dayTasks.take(3).forEach { occ ->
                     val t = occ.task
                     cell.addView(TextView(this).apply {
@@ -1794,7 +1838,7 @@ class MainActivity : AppCompatActivity() {
         return wrap
     }
 
-    /** Grid bintang mode Daftar: MIN..SAB, terpilih full hijau, maks 3 bintang. */
+    /** Grid dot mode Daftar: MIN..SAB, terpilih full hijau, maks 3 dot kategori. */
     private fun calStarGrid(): View {
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val cursor = Calendar.getInstance().apply { timeInMillis = calCursorDay }
@@ -1815,8 +1859,8 @@ class MainActivity : AppCompatActivity() {
         val lead = first.get(Calendar.DAY_OF_WEEK) - 1
         val totalCells = ((lead + first.getActualMaximum(Calendar.DAY_OF_MONTH) + 6) / 7) * 7
         val gridFrom = startOfDay(first.timeInMillis - lead * 86_400_000L)
-        val countByDay = calOccurrences(gridFrom, gridFrom + (totalCells - 1) * 86_400_000L)
-            .groupingBy { it.day }.eachCount()
+        val tasksByDay = calOccurrences(gridFrom, gridFrom + (totalCells - 1) * 86_400_000L)
+            .groupBy { it.day }
         var idx = 0
         while (idx < totalCells) {
             val row = LinearLayout(this).apply {
@@ -1833,7 +1877,7 @@ class MainActivity : AppCompatActivity() {
                 val cellDay = startOfDay(cellCal.timeInMillis)
                 val dim = cellCal.get(Calendar.MONTH) != cursorMonth
                 val selected = cellDay == calSelectedDay
-                val stars = (countByDay[cellDay] ?: 0).coerceAtMost(3)
+                val dayTasks = tasksByDay[cellDay] ?: emptyList()
                 val cell = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
@@ -1857,12 +1901,16 @@ class MainActivity : AppCompatActivity() {
                         12f, selected
                     )
                 })
-                cell.addView(TextView(this).apply {
-                    text = if (stars > 0) List(stars) { "*" }.joinToString(" ") else " "
-                    gravity = Gravity.CENTER
-                    minHeight = dp(10)
-                    TerminalTheme.styleText(this, if (selected) palette.onAccent else palette.fgMuted, 8.5f, true)
-                })
+                if (dayTasks.isNotEmpty()) {
+                    cell.addView(calDotsRow(dayTasks, dark = selected, center = true))
+                } else {
+                    // Jaga tinggi sel tetap sama walau tidak ada dot.
+                    cell.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(1, dp(9)).apply {
+                            setMargins(0, dp(3), 0, 0)
+                        }
+                    })
+                }
                 row.addView(cell)
             }
             wrap.addView(row)
