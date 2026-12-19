@@ -164,12 +164,25 @@ class MainActivity : AppCompatActivity() {
             )
         }
         val name = displayName(uri) ?: "Nada impor"
-        settingsPrefs().edit()
-            .putString("sound_custom_uri", uri.toString())
-            .putString("sound_custom_name", name)
-            .putString("sound_sel", "custom")
-            .apply()
-        toastInfo("nada impor: $name")
+        // Target impor disimpan sebelum pemilih file dibuka:
+        // -1 = nada default, 0..3 = nada khusus prioritas itu.
+        val importTarget = settingsPrefs().getInt("sound_import_target", -1)
+        val editor = settingsPrefs().edit().remove("sound_import_target")
+        if (importTarget in 0..3) {
+            editor.putString("sound_prio_${importTarget}_custom_uri", uri.toString())
+                .putString("sound_prio_${importTarget}_custom_name", name)
+                .putString("sound_prio_$importTarget", "custom")
+            toastInfo(
+                "nada prioritas " +
+                    listOf("Tanpa", "Rendah", "Sedang", "Tinggi")[importTarget] + ": $name"
+            )
+        } else {
+            editor.putString("sound_custom_uri", uri.toString())
+                .putString("sound_custom_name", name)
+                .putString("sound_sel", "custom")
+            toastInfo("nada impor: $name")
+        }
+        editor.apply()
         if (::root.isInitialized) renderAll()
     }
 
@@ -3511,7 +3524,10 @@ class MainActivity : AppCompatActivity() {
         // ----- SUARA --PEMBERITAHUAN -----
         val suaraBody = collapsibleSection(box, "suara", "suara --pemberitahuan", "webaudio")
         val soundBox = setBox()
-        soundBox.addView(nsLabel("Pilih nada dering").apply { setPadding(0, 0, 0, dp(5)) })
+        soundBox.addView(nsLabel("Nada default").apply { setPadding(0, 0, 0, dp(5)) })
+        soundBox.addView(nsHint(
+            "dipakai tes alarm dan prioritas yang nadanya \"Ikut default\"."
+        ).apply { setPadding(0, 0, 0, dp(5)) })
         var soundSel = prefs.getString("sound_sel", "pop") ?: "pop"
         val sounds = mutableListOf(
             Triple("none", "Tidak ada", "0s"),
@@ -3524,6 +3540,22 @@ class MainActivity : AppCompatActivity() {
         )
         prefs.getString("sound_custom_name", null)?.let { sounds += Triple("custom", it, "impor") }
         val soundRows = mutableListOf<Pair<String, LinearLayout>>()
+        val prioLabels = listOf("Tanpa", "Rendah", "Sedang", "Tinggi")
+        val prioValueViews = mutableListOf<Pair<Int, TextView>>()
+        fun soundNameOf(id: String, priority: Int? = null): String = when (id) {
+            "default" -> "Ikut default"
+            "custom" -> (priority?.let { prefs.getString("sound_prio_${it}_custom_name", null) }
+                ?: prefs.getString("sound_custom_name", null) ?: "Nada impor")
+            else -> sounds.firstOrNull { it.first == id }?.second ?: id
+        }
+        fun refreshPrioSoundRows() {
+            prioValueViews.forEach { (priority, valueTv) ->
+                val sel = prefs.getString("sound_prio_$priority", "default") ?: "default"
+                valueTv.text = if (sel == "default")
+                    "Ikut default (${soundNameOf(soundSel)})"
+                else soundNameOf(sel, priority)
+            }
+        }
         fun restyleSoundRows() {
             soundRows.forEach { (id, row) ->
                 val on = id == soundSel
@@ -3537,6 +3569,7 @@ class MainActivity : AppCompatActivity() {
                     if (on) palette.accent else palette.border, dp(1)
                 )
             }
+            refreshPrioSoundRows()
         }
         sounds.forEach { (id, name, dur) ->
             val row = LinearLayout(this).apply {
@@ -3578,19 +3611,113 @@ class MainActivity : AppCompatActivity() {
             soundBox.addView(row)
         }
         restyleSoundRows()
-        soundBox.addView(dashedBtn("+ impor nada / musik") {
+        fun launchSoundImport(target: Int) {
+            prefs.edit().putInt("sound_import_target", target).apply()
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "audio/*"
             }
             runCatching { startActivityForResult(intent, REQ_IMPORT_SOUND) }
-                .onFailure { toastInfo("pemilih file tidak bisa dibuka di HP ini") }
+                .onFailure {
+                    prefs.edit().remove("sound_import_target").apply()
+                    toastInfo("pemilih file tidak bisa dibuka di HP ini")
+                }
+        }
+        soundBox.addView(dashedBtn("+ impor nada / musik (default)") {
+            launchSoundImport(-1)
         })
+
+        // Nada per prioritas: tiap prioritas boleh punya nada sendiri.
+        // Belum diatur / "Ikut default" = pakai nada default di atas.
+        soundBox.addView(nsLabel("Nada per prioritas"))
+        soundBox.addView(nsHint(
+            "tap baris prioritas buat pilih nadanya (langsung preview). " +
+                "impor file juga bisa per prioritas dari pilihan paling bawah."
+        ).apply { setPadding(0, 0, 0, dp(5)) })
+        fun choosePrioSound(priority: Int) {
+            val options = mutableListOf<Pair<String, String>>()
+            options += "default" to "Ikut default (${soundNameOf(soundSel)})"
+            sounds.filter { it.first != "custom" }
+                .forEach { options += it.first to it.second }
+            val prioCustomName = prefs.getString("sound_prio_${priority}_custom_name", null)
+            val globalCustomName = prefs.getString("sound_custom_name", null)
+            when {
+                prioCustomName != null -> options += "custom" to prioCustomName
+                globalCustomName != null ->
+                    options += "custom" to "$globalCustomName (impor default)"
+            }
+            options += "import" to "+ Impor nada / musik…"
+            val current = prefs.getString("sound_prio_$priority", "default") ?: "default"
+            val checked = options.indexOfFirst { it.first == current }.coerceAtLeast(0)
+            lateinit var dialog: AlertDialog
+            dialog = AlertDialog.Builder(this)
+                .setTitle("Nada prioritas ${prioLabels[priority]}")
+                .setSingleChoiceItems(
+                    options.map { it.second }.toTypedArray(), checked
+                ) { _, which ->
+                    val (id, _) = options[which]
+                    dialog.dismiss()
+                    if (id == "import") {
+                        launchSoundImport(priority)
+                    } else {
+                        prefs.edit().putString("sound_prio_$priority", id).apply()
+                        refreshPrioSoundRows()
+                        toastInfo("nada ${prioLabels[priority]}: ${soundNameOf(id, priority)}")
+                        previewSound(
+                            if (id == "default") soundSel else id,
+                            if (id == "custom")
+                                prefs.getString("sound_prio_${priority}_custom_uri", null)
+                            else null
+                        )
+                    }
+                }
+                .setNegativeButton("Batal", null)
+                .create()
+            dialog.show()
+        }
+        listOf(3, 2, 1, 0).forEach { priority ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(32)
+                setPadding(dp(9), dp(7), dp(9), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 0, dp(5)) }
+                TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
+                setOnClickListener { choosePrioSound(priority) }
+            }
+            row.addView(TextView(this).apply {
+                text = prioLabels[priority]
+                layoutParams = LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT)
+                TerminalTheme.styleText(
+                    this,
+                    if (priority >= 3) palette.danger else palette.fg, 12.5f, true
+                )
+            })
+            val valueTv = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+                ).apply { setMargins(0, 0, dp(9), 0) }
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                TerminalTheme.styleText(this, palette.accent, 12.5f, false)
+            }
+            prioValueViews += priority to valueTv
+            row.addView(valueTv)
+            row.addView(TextView(this).apply {
+                text = "ganti >"
+                TerminalTheme.styleText(this, palette.amber, 10.6f, true)
+            })
+            soundBox.addView(row)
+        }
+        refreshPrioSoundRows()
         soundBox.addView(nsHint("file impor diputar lokal dari perangkat ini aja — tidak diupload ke mana-mana."))
         soundBox.addView(nsHint(
             "nada panjang = susah kelewat. nada bawaan disintesis langsung di HP — tanpa file. " +
-                "tap baris = pilih + dengar preview. nada terpilih dipakai pas alarm bunyi " +
-                "(tes alarm), berulang s/d SELESAI / snooze / dimatikan."
+                "tap baris = pilih + dengar preview. alarm task bunyi pakai nada " +
+                "prioritasnya; kalau belum diatur atau file-nya rusak/hilang, " +
+                "jatuh ke nada default. berulang s/d SELESAI / snooze / dimatikan."
         ))
         suaraBody.addView(soundBox)
 
@@ -3876,7 +4003,7 @@ class MainActivity : AppCompatActivity() {
     private var previewPlayer: MediaPlayer? = null
 
     /** Preview nada: sintesis ToneGenerator (tanpa file), bawaan/impor via MediaPlayer. */
-    private fun previewSound(id: String) {
+    private fun previewSound(id: String, customUri: String? = null) {
         runCatching { previewPlayer?.stop(); previewPlayer?.release() }
         previewPlayer = null
         fun playUri(uri: Uri?) {
@@ -3896,7 +4023,8 @@ class MainActivity : AppCompatActivity() {
                     ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             )
             "custom" -> playUri(
-                settingsPrefs().getString("sound_custom_uri", null)?.let { Uri.parse(it) }
+                (customUri ?: settingsPrefs().getString("sound_custom_uri", null))
+                    ?.let { Uri.parse(it) }
             )
             else -> {
                 val (tone, durMs) = when (id) {

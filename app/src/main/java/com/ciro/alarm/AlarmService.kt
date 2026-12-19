@@ -133,7 +133,7 @@ class AlarmService : Service() {
 
         startForeground(1, notification)
         if (notifPopup) wakeUpScreen()
-        startAlarmSound()
+        startAlarmSound(task?.priority)
         if (notifPopup) startActivity(fullScreenIntent)
 
         return START_STICKY
@@ -184,31 +184,66 @@ class AlarmService : Service() {
     }
 
     /**
-     * Suara mengikuti pilihan Profil > suara (sound_sel), sesuai janji teks
-     * di Profil: nada terpilih dipakai pas alarm bunyi, berulang sampai
-     * SELESAI / snooze / dimatikan. Mesin alarm aslinya tidak berubah:
-     * foreground service, full-screen intent, wake lock, USAGE_ALARM.
-     * "none" = senyap (layar tetap bangun). Nada sintesis (pop/acclivity/
-     * alarm/beep/bell) diulang pakai ToneGenerator sama seperti preview.
-     * Kalau file impor/bawaan gagal diputar, jatuh ke nada alarm bawaan
-     * sistem supaya alarm tidak pernah diam karena file rusak.
+     * Suara mengikuti nada prioritas task (Profil > suara >
+     * nada per prioritas, sound_prio_0..3). Prioritas yang belum
+     * diatur / "default", tes alarm, dan task yang sudah hilang
+     * memakai nada default (sound_sel). Kalau nada prioritas
+     * tidak dikenal atau file impornya hilang/rusak, jatuh ke
+     * nada default; kalau itu pun gagal, nada alarm sistem.
+     * Mesin alarm aslinya tidak berubah: foreground service,
+     * full-screen intent, wake lock, USAGE_ALARM, berulang
+     * sampai SELESAI / snooze / dimatikan. "none" = senyap
+     * (layar tetap bangun), termasuk kalau dipilih per prioritas.
      */
-    private fun startAlarmSound() {
+    private fun startAlarmSound(priority: Int?) {
         val settings = getSharedPreferences("ciro_task_settings", Context.MODE_PRIVATE)
-        when (val sel = settings.getString("sound_sel", "pop") ?: "pop") {
-            "none" -> Unit
-            "bawaan" -> playUriLooping(
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            )
-            "custom" -> playUriLooping(
-                settings.getString("sound_custom_uri", null)?.let { Uri.parse(it) }
-            )
-            else -> playToneLooping(sel)
+        val defaultSel = settings.getString("sound_sel", "pop") ?: "pop"
+        val prioSel = priority?.takeIf { it in 0..3 }
+            ?.let { settings.getString("sound_prio_$it", null) }
+            ?.takeIf { it.isNotBlank() && it != "default" }
+        if (prioSel != null) {
+            playSelectedSound(settings, prioSel, priority, fallbackSel = defaultSel)
+        } else {
+            playSelectedSound(settings, defaultSel, null, fallbackSel = null)
         }
     }
 
-    private fun playUriLooping(uri: Uri?) {
+    private fun playSelectedSound(
+        settings: android.content.SharedPreferences,
+        sel: String,
+        priority: Int?,
+        fallbackSel: String?
+    ) {
+        fun fallback() {
+            if (fallbackSel != null && fallbackSel != sel) {
+                playSelectedSound(settings, fallbackSel, null, fallbackSel = null)
+            } else {
+                // Terakhir: nada alarm bawaan sistem, alarm jangan diam.
+                playUriLooping(null)
+            }
+        }
+        when (sel) {
+            "none" -> Unit
+            "bawaan" -> {
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                if (!playUriLooping(uri, allowSystemFallback = fallbackSel == null)) fallback()
+            }
+            "custom" -> {
+                val uri = (priority?.let {
+                    settings.getString("sound_prio_${it}_custom_uri", null)
+                } ?: settings.getString("sound_custom_uri", null))?.let { Uri.parse(it) }
+                if (uri == null ||
+                    !playUriLooping(uri, allowSystemFallback = fallbackSel == null)
+                ) fallback()
+            }
+            "pop", "acclivity", "alarm", "beep", "bell" -> playToneLooping(sel)
+            else -> fallback()
+        }
+    }
+
+    /** true kalau berhasil bunyi; gagal + boleh fallback = nada alarm sistem. */
+    private fun playUriLooping(uri: Uri?, allowSystemFallback: Boolean = true): Boolean {
         val fallback = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         fun tryPlay(u: Uri?): Boolean {
@@ -229,7 +264,9 @@ class AlarmService : Service() {
                 true
             }.getOrDefault(false)
         }
-        if (!tryPlay(uri) && uri != fallback) tryPlay(fallback)
+        if (tryPlay(uri)) return true
+        if (allowSystemFallback && uri != fallback) return tryPlay(fallback)
+        return false
     }
 
     private fun playToneLooping(id: String) {
