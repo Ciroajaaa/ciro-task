@@ -699,13 +699,15 @@ class MainActivity : AppCompatActivity() {
         // tampil di seksi tanggalnya (atau Tanpa Tanggal).
         val open = all.filter { !it.isDone && !it.wontDo }
         val dated = open.filter { it.dateMillis > 0 }
-        // Pratinjau kejadian berikutnya ala TickTick: task berulang yang
-        // jatuh tempo hari ini / sudah terlewat tetap tampil di Hari Ini,
-        // dan kejadian berikutnya ikut tampil di seksi tanggalnya (mis.
-        // Absen Pagi hari kerja: Sabtu terlewat di Hari Ini, Senin
-        // berikutnya muncul di 7 Hari Berikutnya). Hanya pratinjau
-        // tampilan — tidak disimpan, alarm tidak berubah.
-        val previews = dated.mapNotNull { nextRecurringPreview(it, todayEnd) }
+        // Pratinjau semua kejadian berulang dalam 7 hari ke depan ala
+        // TickTick, bukan cuma kejadian berikutnya (mis. Absen Pagi
+        // Sen..Jum: kartu Sabtu terlewat tetap di Hari Ini, lalu kartu
+        // Senin, Selasa, Rabu, Kamis, dan Jumat ikut tampil di seksi
+        // tanggalnya). Kejadian asli yang sudah tampil tidak didobel.
+        // Hanya pratinjau tampilan — tidak disimpan, alarm tidak berubah.
+        val previews = dated.flatMap {
+            recurringPreviews(it, todayEnd, tujuhHariEnd)
+        }
         fun withPreviews(
             items: List<TaskItem>, inRange: (Long) -> Boolean
         ): List<Pair<TaskItem, Boolean>> =
@@ -721,9 +723,8 @@ class MainActivity : AppCompatActivity() {
         val tujuhHari = withPreviews(
             dated.filter { it.dateMillis in besokEnd until tujuhHariEnd }
         ) { it in besokEnd until tujuhHariEnd }
-        val nanti = withPreviews(
-            dated.filter { it.dateMillis >= tujuhHariEnd }
-        ) { it >= tujuhHariEnd }
+        val nanti = dated.filter { it.dateMillis >= tujuhHariEnd }
+            .map { it to false }
         val tanpaTanggal = open.filter { it.dateMillis <= 0 }.map { it to false }
         val selesai = all.filter { it.isDone || it.wontDo }.map { it to false }
         val rows = mutableListOf<TaskRow>()
@@ -751,35 +752,50 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Salinan pratinjau kejadian berikutnya untuk task berulang yang
-     * jatuh tempo hari ini / sudah terlewat. Kejadian yang dicari adalah
-     * yang pertama setelah hari ini, jadi task harian yang terlewat
-     * beberapa hari pratinjaunya besok, bukan tanggal lampau berikutnya.
-     * Task yang jatuh temponya masih mendatang tidak dipratinjau (kartu
-     * aslinya sendiri sudah tampil di seksi tanggalnya). Murni tampilan:
-     * tidak disimpan ke repo dan tidak menyentuh alarm.
+     * Salinan pratinjau semua kejadian task berulang setelah hari ini
+     * sampai batas 7 hari ke depan ([previewEnd] eksklusif, yaitu awal
+     * hari ke-+8). Task yang terlewat beberapa hari dimulai dari
+     * kejadian pertama setelah hari ini, bukan tanggal lampau. Kalau
+     * kejadian aslinya sendiri masih mendatang dan sudah tampil sebagai
+     * kartu asli, kejadian itu dilewati supaya tidak dobel; kejadian
+     * sesudahnya tetap dipratinjau. Murni tampilan: tidak disimpan ke
+     * repo dan tidak menyentuh alarm.
      */
-    private fun nextRecurringPreview(t: TaskItem, todayEnd: Long): TaskItem? {
-        if (t.repeatUnit == RepeatUnit.NONE || t.dateMillis <= 0 ||
-            t.dateMillis >= todayEnd
-        ) return null
-        var nextDay = startOfDay(t.dateMillis)
+    private fun recurringPreviews(
+        t: TaskItem, todayEnd: Long, previewEnd: Long
+    ): List<TaskItem> {
+        if (t.repeatUnit == RepeatUnit.NONE || t.dateMillis <= 0) {
+            return emptyList()
+        }
+        val originalDay = startOfDay(t.dateMillis)
+        var day = originalDay
         var guard = 0
-        while (nextDay < todayEnd && guard < 1000) {
-            nextDay = advanceRecurringDay(t, nextDay) ?: return null
+        while (day < todayEnd && guard < 1000) {
+            day = advanceRecurringDay(t, day) ?: return emptyList()
             guard++
         }
-        if (nextDay < todayEnd) return null
-        val previewMillis = Calendar.getInstance().apply {
-            timeInMillis = nextDay
-            if (t.timeHour >= 0) {
-                set(Calendar.HOUR_OF_DAY, t.timeHour)
-                set(Calendar.MINUTE, t.timeMinute.coerceAtLeast(0))
-            }
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        return t.copy(dateMillis = previewMillis, snoozeUntilMillis = 0L)
+        // Kartu asli mendatang sudah tampil sendiri; mulai pratinjau
+        // dari kejadian berikutnya.
+        if (day == originalDay) {
+            day = advanceRecurringDay(t, day) ?: return emptyList()
+        }
+        val result = mutableListOf<TaskItem>()
+        guard = 0
+        while (day < previewEnd && guard < 64) {
+            val previewMillis = Calendar.getInstance().apply {
+                timeInMillis = day
+                if (t.timeHour >= 0) {
+                    set(Calendar.HOUR_OF_DAY, t.timeHour)
+                    set(Calendar.MINUTE, t.timeMinute.coerceAtLeast(0))
+                }
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            result += t.copy(dateMillis = previewMillis, snoozeUntilMillis = 0L)
+            day = advanceRecurringDay(t, day) ?: break
+            guard++
+        }
+        return result
     }
 
     /** Awal hari kejadian berikutnya setelah [fromDay] (awal hari). */
