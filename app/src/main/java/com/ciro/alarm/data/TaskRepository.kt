@@ -1,6 +1,7 @@
 package com.ciro.alarm.data
 
 import android.content.Context
+import android.graphics.Color
 import com.ciro.alarm.sync.BackupManager
 import org.json.JSONArray
 import org.json.JSONObject
@@ -24,29 +25,99 @@ class TaskRepository(context: Context) {
     fun getCategories(): List<Category> {
         val raw = prefs.getString("categories", null)
         if (raw == null) {
-            val defaults = listOf(
+            val defaults = normalizeCategories(listOf(
                 Category("DEF", "Default"),
                 Category("FAM", "Keluarga"),
                 Category("EDU", "Belajar"),
                 Category("PET", "Peliharaan"),
                 Category("MED", "Kesehatan")
-            )
+            ))
             saveCategories(defaults)
             return defaults
         }
         val arr = JSONArray(raw)
-        return (0 until arr.length()).map {
+        val parsed = (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
-            Category(o.getString("code"), o.getString("name"))
+            Category(
+                o.getString("code"), o.getString("name"),
+                Category.normalizeHex(o.optString("colorHex", "")),
+                o.optString("colorMode", Category.COLOR_AUTO)
+            )
+        }
+        // Migrasi data lama (belum punya warna) + betulkan auto yang
+        // nabrak: hasil normalisasi disimpan supaya warnanya tetap,
+        // tidak berubah hanya karena urutan kategori berubah.
+        val normalized = normalizeCategories(parsed)
+        if (normalized != parsed) saveCategories(normalized)
+        return normalized
+    }
+
+    /**
+     * Satu-satunya aturan warna kategori:
+     * - MANUAL valid dipertahankan apa adanya (boleh sama, user yang pilih).
+     * - AUTO valid yang belum dipakai dipertahankan (stabil).
+     * - AUTO kosong/nabrak manual/auto lain diganti warna bebas pertama.
+     */
+    fun normalizeCategories(categories: List<Category>): List<Category> {
+        val used = categories
+            .filter {
+                it.colorMode.equals(Category.COLOR_MANUAL, true) &&
+                    Category.normalizeHex(it.colorHex).isNotEmpty()
+            }
+            .map { Category.normalizeHex(it.colorHex) }
+            .toMutableSet()
+        return categories.map { c ->
+            val manual = c.colorMode.equals(Category.COLOR_MANUAL, true)
+            val hex = Category.normalizeHex(c.colorHex)
+            if (manual && hex.isNotEmpty()) {
+                c.copy(colorHex = hex, colorMode = Category.COLOR_MANUAL)
+            } else {
+                val picked = when {
+                    hex.isNotEmpty() && hex !in used -> hex
+                    Category.KNOWN_COLORS[c.code]?.takeIf { it !in used } != null ->
+                        Category.KNOWN_COLORS.getValue(c.code)
+                    else -> Category.AUTO_PALETTE.firstOrNull { it !in used }
+                        ?: generatedColor(used)
+                }
+                used.add(picked)
+                c.copy(colorHex = picked, colorMode = Category.COLOR_AUTO)
+            }
         }
     }
 
+    private fun generatedColor(used: Set<String>): String {
+        // Palet habis (>10 kategori): warna HSV sudut emas, tetap unik.
+        var i = 0
+        while (true) {
+            val hue = (i * 137.508f) % 360f
+            val color = Color.HSVToColor(floatArrayOf(hue, 0.72f, 1f))
+            val hex = String.format("#%06X", color and 0xFFFFFF)
+            if (hex !in used) return hex
+            i++
+        }
+    }
+
+    /** Warna bebas untuk kategori [excludeCode] (buat dialog AUTO). */
+    fun freeCategoryColors(excludeCode: String?): List<String> {
+        val used = getCategories()
+            .filter { it.code != excludeCode }
+            .map { Category.normalizeHex(it.colorHex) }
+            .toSet()
+        val free = Category.AUTO_PALETTE.filter { it !in used }
+        return free.ifEmpty { listOf(generatedColor(used)) }
+    }
+
+    fun nextAutoCategoryColor(excludeCode: String?): String =
+        freeCategoryColors(excludeCode).first()
+
     fun saveCategories(categories: List<Category>) {
         val arr = JSONArray()
-        categories.forEach { c ->
+        normalizeCategories(categories).forEach { c ->
             arr.put(JSONObject().apply {
                 put("code", c.code)
                 put("name", c.name)
+                put("colorHex", c.colorHex)
+                put("colorMode", c.colorMode)
             })
         }
         prefs.edit().putString("categories", arr.toString()).apply()
@@ -188,7 +259,11 @@ class TaskRepository(context: Context) {
                     val o = arr.optJSONObject(it) ?: return@mapNotNull null
                     val code = o.optString("code").trim()
                     if (code.isEmpty()) null
-                    else Category(code, o.optString("name", code).ifBlank { code })
+                    else Category(
+                        code, o.optString("name", code).ifBlank { code },
+                        Category.normalizeHex(o.optString("colorHex", "")),
+                        o.optString("colorMode", Category.COLOR_AUTO)
+                    )
                 }.distinctBy { it.code }
             }?.takeIf { it.isNotEmpty() }
             return ParsedBackup(
@@ -292,7 +367,10 @@ class TaskRepository(context: Context) {
             put("tasks", JSONArray().apply { getTasks().forEach { put(it.toJson()) } })
             put("categories", JSONArray().apply {
                 getCategories().forEach { c ->
-                    put(JSONObject().apply { put("code", c.code); put("name", c.name) })
+                    put(JSONObject().apply {
+                    put("code", c.code); put("name", c.name)
+                    put("colorHex", c.colorHex); put("colorMode", c.colorMode)
+                })
                 }
             })
             put("settings", settings)

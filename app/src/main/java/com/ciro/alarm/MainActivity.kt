@@ -10,6 +10,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -45,6 +46,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -54,6 +56,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.ciro.alarm.data.Category
 import com.ciro.alarm.data.TaskItem
 import com.ciro.alarm.data.TaskRepository
 import com.ciro.alarm.data.TerminalThemeMode
@@ -616,7 +619,8 @@ class MainActivity : AppCompatActivity() {
         entries.forEach { (code, count, name) ->
             val active = code == currentCat
             // Tile tampil singkatan nama (PRI), identitas filter tetap kode internal.
-            row.addView(categoryTile(if (code == "ALL") code else catShort(name, code), count, name, active) {
+            row.addView(categoryTile(if (code == "ALL") code else catShort(name, code), count, name, active,
+                if (code == "ALL") null else code) {
                 currentCat = code; renderChips(); refreshTaskRows()
             })
         }
@@ -629,7 +633,8 @@ class MainActivity : AppCompatActivity() {
 
     // Tile kategori persis mockup .cat (perbaikan-tile-kategori.md).
     private fun categoryTile(
-        code: String, count: String, name: String, active: Boolean, onClick: () -> Unit
+        code: String, count: String, name: String, active: Boolean,
+        catCode: String? = null, onClick: () -> Unit
     ): LinearLayout {
         fun line(
             text: String, color: Int, sizeSp: Float, spacing: Float,
@@ -647,7 +652,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, 0, dp(6), 0) }
-            addView(line(code,  palette.accent,  10.9f, 0.03f, bold = true))
+            addView(line(code,  catCode?.let { catColor(it) } ?: palette.accent,  10.9f, 0.03f, bold = true))
             addView(line(count, palette.fg,      11.5f, 0f,    bold = true, topPad = dp(2)))
             addView(line(name,  palette.fgMuted, 9.9f,  0.04f, bold = false))
             setOnClickListener { onClick() }
@@ -896,8 +901,8 @@ class MainActivity : AppCompatActivity() {
                     "Kategori $name, tekan untuk singkat"
                 else "Kategori $short, tekan untuk lihat nama penuh"
             }
-            TerminalTheme.styleText(this, palette.accent, 10f, true)
-            TerminalTheme.applySharpBorder(this, palette.surfaceAlt, palette.border, dp(1))
+            TerminalTheme.styleText(this, catColor(code), 10f, true)
+            TerminalTheme.applySharpBorder(this, palette.surfaceAlt, catColor(code), dp(1))
         }
     }
 
@@ -2317,14 +2322,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------- STATS ----------
-    private fun catColor(code: String): Int = when (code) {
-        "DEF" -> android.graphics.Color.parseColor("#00D4FF")
-        "FAM" -> android.graphics.Color.parseColor("#FFB000")
-        "EDU" -> android.graphics.Color.parseColor("#FF5555")
-        "PET" -> android.graphics.Color.parseColor("#33FF66")
-        "MED" -> android.graphics.Color.parseColor("#B967FF")
-        else -> listOf("#26A69A", "#FF7043", "#5C6BC0", "#9CCC65", "#EC407A")[
-            (code.hashCode() and 0x7fffffff) % 5].let { android.graphics.Color.parseColor(it) }
+    /**
+     * Warna kategori satu-satunya: baca warna tersimpan (AUTO/MANUAL)
+     * dari kategori. Profil, Kalender (dot/chip/blok), Stats, tile, dan
+     * chip task semua lewat sini — tidak ada rumus urutan/hash lagi.
+     * Kode tak dikenal (task yatim) jatuh ke palet auto deterministik.
+     */
+    private fun catColor(code: String): Int {
+        val hex = repo.getCategories().firstOrNull { it.code == code }
+            ?.let { Category.normalizeHex(it.colorHex) }
+            ?.takeIf { it.isNotEmpty() }
+            ?: Category.KNOWN_COLORS[code]
+            ?: Category.AUTO_PALETTE[(code.hashCode() and 0x7fffffff) % Category.AUTO_PALETTE.size]
+        return android.graphics.Color.parseColor(hex)
     }
 
     private fun mixColor(a: Int, b: Int, f: Float): Int {
@@ -2888,15 +2898,6 @@ class MainActivity : AppCompatActivity() {
         TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
     }
 
-    private fun catColorOf(code: String, index: Int): Int {
-        val known = mapOf(
-            "DEF" to "#00D4FF", "FAM" to "#FFB000", "EDU" to "#FF5555",
-            "PET" to "#33FF66", "MED" to "#B967FF"
-        )
-        val cycle = listOf("#33FF66", "#FFB000", "#00D4FF", "#FF5555", "#B967FF",
-            "#FF8C42", "#4DD0A6", "#E8E84A", "#F2F2F2", "#8A9A5B")
-        return android.graphics.Color.parseColor(known[code] ?: cycle[index % cycle.size])
-    }
 
     private fun streakDays(tasks: List<TaskItem>): Int {
         val days = tasks.filter { it.isDone && it.completedAtMillis > 0 }
@@ -2990,7 +2991,7 @@ class MainActivity : AppCompatActivity() {
 
         // ----- KATEGORI --KELOLA -----
         val kategoriBody = collapsibleSection(box, "kategori", "kategori --kelola", cats.size.toString())
-        cats.forEachIndexed { index, c ->
+        cats.forEach { c ->
             val count = tasks.count { it.categoryCode == c.code }
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -3007,7 +3008,7 @@ class MainActivity : AppCompatActivity() {
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                     cornerRadius = dp(4).toFloat()
-                    setColor(catColorOf(c.code, index))
+                    setColor(catColor(c.code))
                     setStroke(dp(1), palette.border)
                 }
             })
@@ -3024,6 +3025,13 @@ class MainActivity : AppCompatActivity() {
             row.addView(TextView(this).apply {
                 text = "[$count task]"
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                TerminalTheme.styleText(this, palette.fgMuted, 10.9f, false)
+            })
+            row.addView(TextView(this).apply {
+                text = if (c.colorMode.equals(Category.COLOR_MANUAL, true)) "manual" else "auto"
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(dp(2), 0, dp(2), 0) }
                 TerminalTheme.styleText(this, palette.fgMuted, 10.9f, false)
             })
             fun cmgrBtn(text: String, danger: Boolean, onClick: () -> Unit) = TextView(this).apply {
@@ -3778,8 +3786,8 @@ class MainActivity : AppCompatActivity() {
         // Widget 2 (dark): donut per kategori
         val w2 = widgetBox(true)
         widgetHead(w2, "~/tasks --all", tasks.size.toString())
-        val catCounts = cats.mapIndexed { i, c ->
-            Triple(c, tasks.count { it.categoryCode == c.code }, catColorOf(c.code, i))
+        val catCounts = cats.map { c ->
+            Triple(c, tasks.count { it.categoryCode == c.code }, catColor(c.code))
         }.filter { it.second > 0 }.sortedByDescending { it.second }
         val donutRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -4064,31 +4072,348 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun editCategoryDialog(code: String?, name: String) {
+        val existing = code?.let { c -> repo.getCategories().firstOrNull { it.code == c } }
+        var mode = if (existing?.colorMode.equals(Category.COLOR_MANUAL, true))
+            Category.COLOR_MANUAL else Category.COLOR_AUTO
+        var selectedHex = Category.normalizeHex(existing?.colorHex)
+            .ifEmpty { repo.nextAutoCategoryColor(code) }
+        val usedBy = repo.getCategories()
+            .filter { it.code != code }
+            .groupBy({ Category.normalizeHex(it.colorHex) }, { it.code })
+
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(8), dp(16), 0)
+            setPadding(dp(16), dp(8), dp(16), dp(4))
         }
-        val etCode = EditText(this).apply {
-            hint = "Kode singkat (mis. FAM)"; setText(code ?: ""); isEnabled = code == null
+        fun field(hintText: String, value: String, enabled: Boolean = true) = EditText(this).apply {
+            hint = hintText
+            setText(value)
+            isEnabled = enabled
+            setSingleLine(true)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(4), 0, dp(4)) }
+            setHintTextColor(palette.fgMuted)
+            TerminalTheme.styleText(this, palette.fg, 13f, false)
+            TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
         }
-        val etName = EditText(this).apply { hint = "Nama kategori"; setText(name) }
-        box.addView(etCode); box.addView(etName)
-        AlertDialog.Builder(this)
+        fun label(text: String, color: Int = palette.fgMuted, size: Float = 11f) = TextView(this).apply {
+            this.text = text
+            setPadding(0, dp(8), 0, dp(2))
+            TerminalTheme.styleText(this, color, size, true)
+        }
+
+        val etCode = field("Kode singkat (mis. FAM)", code ?: "", code == null)
+        val etName = field("Nama kategori", name)
+        box.addView(etCode)
+        box.addView(etName)
+
+        // Preview satu warna: dot + kode/nama + hex/mode.
+        val previewDot = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(17), dp(17))
+                .apply { setMargins(0, 0, dp(8), 0) }
+        }
+        val previewText = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            TerminalTheme.styleText(this, palette.fg, 12f, true)
+        }
+        box.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(9), dp(8), dp(9), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(6), 0, dp(2)) }
+            TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
+            addView(previewDot)
+            addView(previewText)
+        })
+
+        box.addView(label("\$ edit kategori ${code ?: "baru"} --warna", palette.accent, 12f))
+
+        // Pilihan mode persis mockup: [AUTO] / [MANUAL].
+        lateinit var autoBtn: TextView
+        lateinit var manualBtn: TextView
+        fun modeBtn(title: String, desc: String, onClick: () -> Unit) = TextView(this).apply {
+            text = "$title\n$desc"
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { onClick() }
+        }
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(4), 0, dp(4)) }
+        }
+
+        val autoBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val autoText = TextView(this).apply {
+            setLineSpacing(0f, 1.35f)
+            TerminalTheme.styleText(this, palette.fgMuted, 11.5f, false)
+        }
+        autoBox.addView(autoText)
+
+        val manualBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        manualBox.addView(label("\$ pilih warna:"))
+        val swatchBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        manualBox.addView(swatchBox)
+
+        val hexPreview = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(38))
+                .apply { setMargins(0, dp(4), dp(8), dp(4)) }
+        }
+        val etHex = field("#RRGGBB", selectedHex).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { setMargins(0, dp(4), dp(8), dp(4)) }
+        }
+        manualBox.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(hexPreview)
+            addView(etHex)
+            addView(TextView(this@MainActivity).apply {
+                text = "bebas,\nmis. #00D4FF"
+                TerminalTheme.styleText(this, palette.fgMuted, 11f, false)
+            })
+        })
+
+        // Color picker bebas versi native: slider R/G/B.
+        val rgbBars = mutableListOf<SeekBar>()
+        val rgbValues = mutableListOf<TextView>()
+        listOf("R", "G", "B").forEach { ch ->
+            val bar = SeekBar(this).apply {
+                max = 255
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                progressTintList = ColorStateList.valueOf(palette.accent)
+                thumbTintList = ColorStateList.valueOf(palette.accent)
+            }
+            val value = TextView(this).apply {
+                minWidth = dp(34)
+                gravity = Gravity.END
+                TerminalTheme.styleText(this, palette.fgMuted, 11f, false)
+            }
+            rgbBars.add(bar)
+            rgbValues.add(value)
+            manualBox.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(this@MainActivity).apply {
+                    text = ch
+                    minWidth = dp(18)
+                    TerminalTheme.styleText(this, palette.amber, 11f, true)
+                })
+                addView(bar)
+                addView(value)
+            })
+        }
+
+        val warn = TextView(this).apply {
+            setPadding(0, dp(6), 0, dp(2))
+            setLineSpacing(0f, 1.35f)
+            TerminalTheme.styleText(this, palette.amber, 11.5f, false)
+        }
+
+        var syncing = false
+        fun refresh(updateHexField: Boolean = true) {
+            val color = android.graphics.Color.parseColor(selectedHex)
+            previewDot.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(4).toFloat()
+                setColor(color)
+                setStroke(dp(1), palette.border)
+            }
+            hexPreview.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(4).toFloat()
+                setColor(color)
+                setStroke(dp(1), palette.border)
+            }
+            val shownCode = etCode.text.toString().trim().uppercase().ifBlank { "???" }
+            val shownName = etName.text.toString().trim().ifBlank { "kategori" }
+            previewText.text = "$shownCode  $shownName   $selectedHex · ${mode.lowercase()}"
+            autoText.text = "\$ auto: warna bebas pilihan = $selectedHex. " +
+                "App tidak akan kasih warna yang sama dengan kategori lain, " +
+                "dan warna ini disimpan jadi tidak berubah sendiri."
+            val dup = usedBy[selectedHex]?.joinToString(", ")
+            warn.text = when {
+                mode == Category.COLOR_MANUAL && dup != null ->
+                    "! warna ini sudah dipakai $dup — tetap boleh, tapi dotnya jadi susah dibedain."
+                else -> ""
+            }
+            autoBox.visibility = if (mode == Category.COLOR_AUTO) View.VISIBLE else View.GONE
+            manualBox.visibility = if (mode == Category.COLOR_MANUAL) View.VISIBLE else View.GONE
+            listOf(autoBtn to (mode == Category.COLOR_AUTO),
+                manualBtn to (mode == Category.COLOR_MANUAL)).forEach { (btn, on) ->
+                TerminalTheme.styleText(btn, if (on) palette.onAccent else palette.fg, 11.5f, on)
+                TerminalTheme.applySharpBorder(
+                    btn,
+                    if (on) palette.accent else palette.surface,
+                    if (on) palette.accent else palette.border, dp(1)
+                )
+            }
+            // Swatch palet terminal: yang dipakai kategori lain redup + label kode.
+            swatchBox.removeAllViews()
+            Category.MANUAL_PALETTE.chunked(5).forEach { chunk ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { setMargins(0, dp(3), 0, dp(3)) }
+                }
+                chunk.forEachIndexed { i, hex ->
+                    val owner = usedBy[hex]?.firstOrNull()
+                    row.addView(TextView(this).apply {
+                        text = owner ?: ""
+                        gravity = Gravity.BOTTOM or Gravity.END
+                        setPadding(dp(3), dp(2), dp(3), dp(2))
+                        alpha = if (owner != null && hex != selectedHex) 0.38f else 1f
+                        layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+                            .apply { if (i > 0) setMargins(dp(6), 0, 0, 0) }
+                        TerminalTheme.styleText(this, android.graphics.Color.BLACK, 9f, true)
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = dp(4).toFloat()
+                            setColor(android.graphics.Color.parseColor(hex))
+                            if (hex == selectedHex) setStroke(dp(2), android.graphics.Color.WHITE)
+                        }
+                        contentDescription = "Warna $hex" + (owner?.let { ", dipakai $it" } ?: "")
+                        setOnClickListener {
+                            selectedHex = hex
+                            refresh()
+                        }
+                    })
+                }
+                swatchBox.addView(row)
+            }
+            syncing = true
+            if (updateHexField && etHex.text.toString() != selectedHex) {
+                etHex.setText(selectedHex)
+                etHex.setSelection(etHex.text.length)
+            }
+            val rgb = listOf(
+                android.graphics.Color.red(color),
+                android.graphics.Color.green(color),
+                android.graphics.Color.blue(color)
+            )
+            rgbBars.forEachIndexed { i, bar -> bar.progress = rgb[i] }
+            rgbValues.forEachIndexed { i, tv -> tv.text = rgb[i].toString() }
+            syncing = false
+        }
+
+        autoBtn = modeBtn("[AUTO]", "warna bebas pertama, nggak akan sama") {
+            mode = Category.COLOR_AUTO
+            if (usedBy.containsKey(selectedHex)) selectedHex = repo.nextAutoCategoryColor(code)
+            refresh()
+        }
+        manualBtn = modeBtn("[MANUAL]", "pilih sendiri, pilihanmu menang") {
+            mode = Category.COLOR_MANUAL
+            refresh()
+        }
+        (autoBtn.layoutParams as LinearLayout.LayoutParams).setMargins(0, 0, dp(4), 0)
+        (manualBtn.layoutParams as LinearLayout.LayoutParams).setMargins(dp(4), 0, 0, 0)
+        modeRow.addView(autoBtn)
+        modeRow.addView(manualBtn)
+        box.addView(modeRow)
+        box.addView(autoBox)
+        autoBox.addView(TextView(this).apply {
+            text = "acak warna bebas lain"
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(6), 0, dp(2)) }
+            TerminalTheme.styleText(this, palette.fg, 11.5f, true)
+            TerminalTheme.applySharpBorder(this, palette.surfaceAlt, palette.border, dp(1))
+            setOnClickListener {
+                mode = Category.COLOR_AUTO
+                val free = repo.freeCategoryColors(code).filter { it != selectedHex }
+                selectedHex = if (free.isNotEmpty()) free.random() else {
+                    var hex: String
+                    do {
+                        val c = android.graphics.Color.HSVToColor(
+                            floatArrayOf((0..359).random().toFloat(), 0.72f, 1f)
+                        )
+                        hex = String.format(Locale.US, "#%06X", c and 0xFFFFFF)
+                    } while (hex == selectedHex || usedBy.containsKey(hex))
+                    hex
+                }
+                refresh()
+            }
+        })
+        box.addView(manualBox)
+        box.addView(warn)
+
+        etHex.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (syncing) return
+                val hex = Category.normalizeHex(s?.toString())
+                if (hex.isNotEmpty()) {
+                    selectedHex = hex
+                    refresh(updateHexField = false)
+                } else {
+                    warn.text = "! hex harus format #RRGGBB"
+                }
+            }
+        })
+        rgbBars.forEach { bar ->
+            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (syncing || !fromUser) return
+                    selectedHex = String.format(
+                        Locale.US, "#%02X%02X%02X",
+                        rgbBars[0].progress, rgbBars[1].progress, rgbBars[2].progress
+                    )
+                    refresh()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        listOf(etCode, etName).forEach { et ->
+            et.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) { if (!syncing) refresh() }
+            })
+        }
+        refresh()
+
+        val dialog = AlertDialog.Builder(this)
             .setTitle(if (code == null) "Kategori baru" else "Edit $code")
-            .setView(box)
-            .setPositiveButton("Simpan") { _, _ ->
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Simpan", null)
+            .setNegativeButton("Batal", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val newCode = etCode.text.toString().trim().uppercase().take(4)
                 val newName = etName.text.toString().trim()
-                if (newCode.isEmpty() || newName.isEmpty()) return@setPositiveButton
-                val cats = repo.getCategories().toMutableList()
-                val idx = cats.indexOfFirst { it.code == (code ?: newCode) }
-                if (idx >= 0) cats[idx] = cats[idx].copy(name = newName)
-                else cats.add(com.ciro.alarm.data.Category(newCode, newName))
-                repo.saveCategories(cats)
-                repo.triggerBackup("edit", "Kategori $newCode")
-                renderAll()
+                val hex = Category.normalizeHex(
+                    if (mode == Category.COLOR_MANUAL) etHex.text.toString() else selectedHex
+                )
+                when {
+                    newCode.isEmpty() || newName.isEmpty() ->
+                        warn.text = "! kode dan nama kategori wajib diisi"
+                    hex.isEmpty() ->
+                        warn.text = "! hex harus format #RRGGBB"
+                    code == null && repo.getCategories().any { it.code == newCode } ->
+                        warn.text = "! kode $newCode sudah dipakai kategori lain"
+                    else -> {
+                        val cats = repo.getCategories().toMutableList()
+                        val idx = cats.indexOfFirst { it.code == (code ?: newCode) }
+                        val saved = Category(newCode, newName, hex, mode)
+                        if (idx >= 0) cats[idx] = saved else cats.add(saved)
+                        repo.saveCategories(cats)
+                        repo.triggerBackup("edit", "Kategori $newCode")
+                        dialog.dismiss()
+                        renderAll()
+                    }
+                }
             }
-            .setNegativeButton("Batal", null).show()
+        }
+        dialog.show()
     }
 
     private fun toastInfo(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

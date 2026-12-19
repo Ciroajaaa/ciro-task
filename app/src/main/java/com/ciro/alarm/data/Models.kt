@@ -33,8 +33,42 @@ data class SubTask(
 
 data class Category(
     val code: String,
-    val name: String
-)
+    val name: String,
+    // Satu warna tersimpan dipakai semua layar. AUTO = app memilih warna
+    // bebas (tidak sama dengan kategori lain), MANUAL = pilihan user.
+    val colorHex: String = "",
+    val colorMode: String = COLOR_AUTO
+) {
+    companion object {
+        const val COLOR_AUTO = "AUTO"
+        const val COLOR_MANUAL = "MANUAL"
+
+        // Urutan palet manual persis mockup.
+        val MANUAL_PALETTE = listOf(
+            "#33FF66", "#FFB000", "#00D4FF", "#FF5555", "#B967FF",
+            "#FF8C42", "#4DD0A6", "#E8E84A", "#EC407A", "#5C6BC0"
+        )
+
+        // Urutan auto: cyan/amber/ungu dulu supaya kategori lama seperti
+        // PRI/COD/MAM bermigrasi ke cyan/amber/ungu (bukan nabrak/pink).
+        val AUTO_PALETTE = listOf(
+            "#00D4FF", "#FFB000", "#B967FF", "#FF5555", "#FF8C42",
+            "#4DD0A6", "#E8E84A", "#EC407A", "#5C6BC0", "#33FF66"
+        )
+
+        val KNOWN_COLORS = mapOf(
+            "DEF" to "#00D4FF", "FAM" to "#FFB000", "EDU" to "#FF5555",
+            "PET" to "#33FF66", "MED" to "#B967FF"
+        )
+
+        /** "#rrggbb"/"rrggbb" -> "#RRGGBB"; tidak valid -> "". */
+        fun normalizeHex(raw: String?): String {
+            val v = raw?.trim()?.uppercase().orEmpty()
+            val hex = if (v.startsWith("#")) v else "#$v"
+            return if (Regex("^#[0-9A-F]{6}$").matches(hex)) hex else ""
+        }
+    }
+}
 
 data class TaskItem(
     val id: String = UUID.randomUUID().toString(),
