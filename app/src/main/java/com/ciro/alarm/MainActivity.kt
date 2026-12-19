@@ -1203,11 +1203,16 @@ class MainActivity : AppCompatActivity() {
                         if (t.dateMillis > 0) {
                             // Jam task ada di timeHour/timeMinute; dateMillis
                             // bisa berisi jam saat task dibuat/dipilih.
-                            val dateTime = SimpleDateFormat("d MMM", idLocale)
-                                .format(Date(t.dateMillis)) +
-                                if (t.timeHour >= 0) String.format(
-                                    Locale.getDefault(), ", %02d:%02d", t.timeHour, t.timeMinute
-                                ) else ""
+                            // Format sama kartu Task: "21 Des 06:30, Senin".
+                            val day = SimpleDateFormat("d MMM", idLocale)
+                                .format(Date(t.dateMillis))
+                            val weekday = SimpleDateFormat("EEEE", idLocale)
+                                .format(Date(t.dateMillis))
+                            val dateTime = if (t.timeHour >= 0)
+                                day + String.format(
+                                    Locale.getDefault(), " %02d:%02d", t.timeHour, t.timeMinute
+                                ) + ", " + weekday
+                            else "$day, $weekday"
                             text = withTags(
                                 if (isOverdue(t)) overdueMeta("", dateTime) else dateTime, t
                             )

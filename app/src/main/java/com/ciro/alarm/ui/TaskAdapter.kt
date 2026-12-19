@@ -641,11 +641,16 @@ class TaskAdapter(
         h.editTv.setOnClickListener { onEditClick(item) }
 
         // dateMillis <= 0 = tanpa tanggal (sentinel), jangan format epoch.
-        val dateStr = if (item.dateMillis > 0)
-            SimpleDateFormat("dd MMM", Locale("id", "ID")).format(Date(item.dateMillis))
-        else "tanpa tanggal"
-        val timeStr = if (item.dateMillis > 0 && item.timeHour >= 0)
-            String.format(Locale.getDefault(), " %02d:%02d", item.timeHour, item.timeMinute) else ""
+        // Format kartu: "21 Des 06:30, Senin" (tanpa jam: "21 Des, Senin").
+        val dateStr = if (item.dateMillis > 0) {
+            val idLocale = Locale("id", "ID")
+            val day = SimpleDateFormat("d MMM", idLocale).format(Date(item.dateMillis))
+            val weekday = SimpleDateFormat("EEEE", idLocale).format(Date(item.dateMillis))
+            if (item.timeHour >= 0)
+                day + String.format(Locale.getDefault(), " %02d:%02d", item.timeHour, item.timeMinute) +
+                    ", " + weekday
+            else "$day, $weekday"
+        } else "tanpa tanggal"
         // Terlewat: belum selesai dan jatuh temponya sudah lewat.
         // Berjam = tanggal+jam itu sudah lewat dari sekarang; tanpa jam =
         // harinya sudah sebelum hari ini. Task selesai/SKIP tidak ditandai.
@@ -673,7 +678,7 @@ class TaskAdapter(
         // 5 catatan; 6 subtask. Baris kosong disembunyikan (GONE).
         h.metaTv.text = if (overdue) {
             // Tanggal/jam merah + "terlewat" di samping jamnya.
-            SpannableStringBuilder(dateStr + timeStr + " Terlewat").apply {
+            SpannableStringBuilder(dateStr + " Terlewat").apply {
                 setSpan(
                     ForegroundColorSpan(palette.danger),
                     0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
@@ -683,7 +688,7 @@ class TaskAdapter(
                     0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
             }
-        } else dateStr + timeStr
+        } else dateStr
         TerminalTheme.styleText(h.metaTv, palette.fgMuted, 10.5f, false)
         val sb2 = SpannableStringBuilder()
         fun addTag(text: String, color: Int) {
