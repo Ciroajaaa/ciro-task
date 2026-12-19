@@ -1443,22 +1443,32 @@ class MainActivity : AppCompatActivity() {
 
         // $ now 19 Desember 2026, 07:11 — jam jalan; klik = balik ke bulan/hari sekarang
         // di mode Bulan, Harian, maupun Daftar, sejauh apa pun sudah digeser.
-        box.addView(TextView(this).apply {
-            text = calNowText()
-            setPadding(dp(10), dp(9), dp(10), dp(9))
+        box.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, dp(2), 0, dp(8)) }
             isClickable = true
             isFocusable = true
-            TerminalTheme.styleText(this, palette.accent, 13f, true)
             TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
             setOnClickListener {
                 calSelectedDay = startOfDay(System.currentTimeMillis())
                 calCursorDay = calSelectedDay
                 renderPage()
             }
-            calNowLabel = this
+            addView(TextView(this@MainActivity).apply {
+                text = calNowText()
+                setPadding(dp(10), dp(9), 0, dp(9))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                TerminalTheme.styleText(this, palette.accent, 13f, true)
+                calNowLabel = this
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "↩ hari ini"
+                setPadding(0, dp(9), dp(10), dp(9))
+                TerminalTheme.styleText(this, palette.fgMuted, 11f, false)
+            })
         })
         box.addView(calModeSelector())
 
@@ -1503,8 +1513,10 @@ class MainActivity : AppCompatActivity() {
             }
             amber("$"); sb.append(" geser "); accent("‹ kiri")
             sb.append(" = $next · geser "); accent("kanan ›")
-            sb.append(" = $prev — atau pakai tombol "); accent("‹ $prev / $next ›")
-            sb.append(".")
+            sb.append(" = $prev — task berulang bertitik & terdaftar di semua tanggal ")
+            sb.append("kejadiannya, daftar di bawah ngikutin tanggal yang dipilih. Ketuk ")
+            accent("$ now")
+            sb.append(" buat balik ke ").append(if (harian) "hari ini." else "bulan ini.")
             text = sb
             setLineSpacing(0f, 1.45f)
             setPadding(dp(9), dp(7), dp(9), dp(7))
@@ -1643,7 +1655,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setBackgroundColor(
-                    if (on) mixColor(palette.bg, palette.accent, 0.10f)
+                    if (on) mixColor(palette.bg, palette.amber, 0.12f)
                     else android.graphics.Color.TRANSPARENT
                 )
                 setOnClickListener {
@@ -1713,9 +1725,9 @@ class MainActivity : AppCompatActivity() {
         }
         occs.take(3).forEachIndexed { i, occ ->
             row.addView(View(this).apply {
-                val size = dp(6)
+                val size = dp(4)
                 layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                    if (i > 0) setMargins(dp(3), 0, 0, 0)
+                    if (i > 0) setMargins(dp(2), 0, 0, 0)
                 }
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
@@ -1772,14 +1784,14 @@ class MainActivity : AppCompatActivity() {
 
                 val cell = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    minimumHeight = dp(96)
+                    minimumHeight = dp(56)
                     setPadding(dp(3), dp(3), dp(3), dp(3))
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                         .apply { setMargins(0, 0, if (col == 6) 0 else dp(3), 0) }
                     alpha = if (dim && !selected) 0.35f else 1f
                     TerminalTheme.applySharpBorder(
                         this,
-                        if (selected) mixColor(palette.bg, palette.accent, 0.08f) else palette.surface,
+                        if (selected) mixColor(palette.bg, palette.amber, 0.10f) else palette.surface,
                         if (selected) palette.accent else palette.border, dp(1)
                     )
                     setOnClickListener { calSelectedDay = cellDay; calCursorDay = cellDay; renderPage() }
@@ -1906,7 +1918,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     // Jaga tinggi sel tetap sama walau tidak ada dot.
                     cell.addView(View(this).apply {
-                        layoutParams = LinearLayout.LayoutParams(1, dp(9)).apply {
+                        layoutParams = LinearLayout.LayoutParams(1, dp(7)).apply {
                             setMargins(0, dp(3), 0, 0)
                         }
                     })
