@@ -246,6 +246,42 @@ data class TaskItem(
         }
     }
 
+    /** Punya pengulangan aktif (preset maupun kustom). */
+    fun isRecurring(): Boolean =
+        repeatBasis == RepeatBasis.SELECTED_DATE || repeatUnit != RepeatUnit.NONE
+
+    /**
+     * Semua kejadian (awal hari) di rentang [fromDay, toDay] buat Kalender
+     * ala TickTick: kejadian saat ini + berikutnya tampil semua (harian
+     * bertitik tiap tanggal, mingguan/bulanan/tahunan/hari kerja/kustom
+     * jatuh tempo ikut polanya, tanggal tertentu semua tanggal terpilih
+     * yang belum lewat dari kejadian saat ini). Kustom tanggal selesai
+     * hanya kejadian saat ini — berikutnya baru ketahuan setelah dicentang.
+     * Task selesai/SKIP/tanpa pengulangan hanya tanggalnya sendiri.
+     */
+    fun occurrencesBetween(fromDay: Long, toDay: Long): List<Long> {
+        if (dateMillis <= 0) return emptyList()
+        val start = dayCal(dateMillis).timeInMillis
+        val from = dayCal(fromDay).timeInMillis
+        val to = dayCal(toDay).timeInMillis
+        if (isDone || wontDo || !isRecurring() ||
+            repeatBasis == RepeatBasis.COMPLETION_DATE)
+            return if (start in from..to) listOf(start) else emptyList()
+        if (repeatBasis == RepeatBasis.SELECTED_DATE)
+            return repeatSelectedDates.map { dayCal(it).timeInMillis }
+                .filter { it >= start && it in from..to }.distinct().sorted()
+        val out = mutableListOf<Long>()
+        var cur = start
+        var guard = 0
+        while (cur <= to && guard++ < 500) {
+            if (cur >= from) out.add(cur)
+            val next = copy(dateMillis = cur).nextRepeatMillis() ?: break
+            if (next <= cur) break
+            cur = next
+        }
+        return out
+    }
+
     /**
      * Centang selesai ala TickTick: kejadian ini masuk Selesai sebagai
      * salinan tanpa pengulangan, seri aslinya maju ke tanggal berikutnya.

@@ -1263,6 +1263,29 @@ class MainActivity : AppCompatActivity() {
         return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) && ca.get(Calendar.MONTH) == cb.get(Calendar.MONTH)
     }
 
+    /** Satu kejadian task di Kalender; isCurrent = kejadian saat ini
+     *  (yang bisa dicentang), sisanya pratinjau pengulangan ala TickTick. */
+    private data class CalOcc(val task: TaskItem, val day: Long, val isCurrent: Boolean)
+
+    /** Semua kejadian pengulangan di rentang hari, urut tanggal lalu jam. */
+    private fun calOccurrences(fromDay: Long, toDay: Long): List<CalOcc> =
+        repo.getTasks().flatMap { t ->
+            t.occurrencesBetween(fromDay, toDay).map { day ->
+                CalOcc(t, day, day == startOfDay(t.dateMillis))
+            }
+        }.sortedWith(compareBy({ it.day }, { it.task.timeHour < 0 },
+            { it.task.timeHour }, { it.task.timeMinute }, { it.task.title }))
+
+    private fun calMonthRange(): Pair<Long, Long> {
+        val first = Calendar.getInstance().apply {
+            timeInMillis = calCursorDay; set(Calendar.DAY_OF_MONTH, 1)
+        }
+        val last = (first.clone() as Calendar).apply {
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+        }
+        return startOfDay(first.timeInMillis) to startOfDay(last.timeInMillis)
+    }
+
     private fun openTask(t: TaskItem) {
         startActivity(Intent(this, TaskFormActivity::class.java).putExtra("task_id", t.id))
     }
@@ -1562,9 +1585,8 @@ class MainActivity : AppCompatActivity() {
     private fun calDaftarView(): View {
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val idLocale = Locale("id", "ID")
-        val monthTasks = repo.getTasks()
-            .filter { it.dateMillis > 0 && calSameMonth(it.dateMillis, calCursorDay) }
-            .sortedWith(compareBy({ startOfDay(it.dateMillis) }, { it.timeHour < 0 }, { it.timeHour }, { it.timeMinute }))
+        val (mFrom, mTo) = calMonthRange()
+        val monthTasks = calOccurrences(mFrom, mTo)
 
         wrap.addView(calStarGrid())
         wrap.addView(calDayTimeline())
@@ -1577,7 +1599,7 @@ class MainActivity : AppCompatActivity() {
         if (monthTasks.isEmpty()) {
             wrap.addView(calIdleBox("0 tasks di bulan ini. idle."))
         } else {
-            monthTasks.groupBy { startOfDay(it.dateMillis) }.forEach { (day, list) ->
+            monthTasks.groupBy { it.day }.forEach { (day, list) ->
                 wrap.addView(TextView(this).apply {
                     val sb = android.text.SpannableStringBuilder("> ")
                     sb.setSpan(ForegroundColorSpan(palette.amber), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -1592,7 +1614,7 @@ class MainActivity : AppCompatActivity() {
                     TerminalTheme.styleText(this, palette.fgMuted, 11f, true)
                 })
                 // SEMUA TASK ringkas persis mockup: jam, [ ], chip, judul saja.
-                list.forEach { wrap.addView(calTaskRow(it, compact = true)) }
+                list.forEach { wrap.addView(calTaskRow(it.task, compact = true, isCurrent = it.isCurrent)) }
             }
         }
         return wrap
@@ -1694,11 +1716,9 @@ class MainActivity : AppCompatActivity() {
         val first = Calendar.getInstance().apply { timeInMillis = calCursorDay; set(Calendar.DAY_OF_MONTH, 1) }
         val lead = first.get(Calendar.DAY_OF_WEEK) - 1 // Minggu = kolom 0
         val totalCells = ((lead + first.getActualMaximum(Calendar.DAY_OF_MONTH) + 6) / 7) * 7
-        val tasksByDay = repo.getTasks().filter { it.dateMillis > 0 }
-            .groupBy { startOfDay(it.dateMillis) }
-            .mapValues { e ->
-                e.value.sortedWith(compareBy({ it.timeHour < 0 }, { it.timeHour }, { it.timeMinute }))
-            }
+        val gridFrom = startOfDay(first.timeInMillis - lead * 86_400_000L)
+        val tasksByDay = calOccurrences(gridFrom, gridFrom + (totalCells - 1) * 86_400_000L)
+            .groupBy { it.day }
 
         var idx = 0
         while (idx < totalCells) {
@@ -1716,7 +1736,7 @@ class MainActivity : AppCompatActivity() {
                 val cellDay = startOfDay(cellCal.timeInMillis)
                 val dim = cellCal.get(Calendar.MONTH) != cursorMonth
                 val selected = cellDay == calSelectedDay
-                val dayTasks = if (dim) emptyList() else (tasksByDay[cellDay] ?: emptyList())
+                val dayTasks = tasksByDay[cellDay] ?: emptyList()
 
                 val cell = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -1743,9 +1763,11 @@ class MainActivity : AppCompatActivity() {
                         TerminalTheme.styleText(this, if (dim) palette.fgMuted else palette.fg, 11.5f, false)
                     }
                 })
-                dayTasks.take(3).forEach { t ->
+                dayTasks.take(3).forEach { occ ->
+                    val t = occ.task
                     cell.addView(TextView(this).apply {
-                        text = if (t.title.length > 6) t.title.take(6) + "…" else t.title
+                        val label = if (t.isRecurring()) "↻ " + t.title else t.title
+                        text = if (label.length > 7) label.take(7) + "…" else label
                         maxLines = 1
                         ellipsize = android.text.TextUtils.TruncateAt.END
                         setPadding(dp(3), dp(1), dp(3), dp(1))
@@ -1792,8 +1814,9 @@ class MainActivity : AppCompatActivity() {
         val first = Calendar.getInstance().apply { timeInMillis = calCursorDay; set(Calendar.DAY_OF_MONTH, 1) }
         val lead = first.get(Calendar.DAY_OF_WEEK) - 1
         val totalCells = ((lead + first.getActualMaximum(Calendar.DAY_OF_MONTH) + 6) / 7) * 7
-        val countByDay = repo.getTasks().filter { it.dateMillis > 0 }
-            .groupingBy { startOfDay(it.dateMillis) }.eachCount()
+        val gridFrom = startOfDay(first.timeInMillis - lead * 86_400_000L)
+        val countByDay = calOccurrences(gridFrom, gridFrom + (totalCells - 1) * 86_400_000L)
+            .groupingBy { it.day }.eachCount()
         var idx = 0
         while (idx < totalCells) {
             val row = LinearLayout(this).apply {
@@ -1854,15 +1877,15 @@ class MainActivity : AppCompatActivity() {
      *  ⏰ pengingat, catatan //, subtask — baris kosong tidak ditampilkan.
      *  compact = daftar SEMUA TASK: hanya jam, [ ], chip, judul (tanpa edit ›
      *  dan tanpa baris bersyarat). Label/warna mengikuti kartu halaman Task. */
-    private fun calTaskRow(t: TaskItem, compact: Boolean = false): View {
+    private fun calTaskRow(t: TaskItem, compact: Boolean = false, isCurrent: Boolean = true): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, dp(6), 0, 0) }
         }
-        val overdue = isOverdue(t)
-        val isNext = isNextTask(t)
+        val overdue = isCurrent && isOverdue(t)
+        val isNext = isCurrent && isNextTask(t)
         row.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             minimumWidth = dp(48)
@@ -1885,6 +1908,7 @@ class MainActivity : AppCompatActivity() {
             // Label kecil di bawah jam: selesai (abu-abu) / terlewat
             // (merah) / Next (oren, ikut berkedip bareng jamnya).
             val subLabel = when {
+                !isCurrent -> null
                 t.isDone -> "Selesai" to palette.fgMuted
                 overdue -> "Terlewat" to palette.danger
                 isNext -> "Next" to palette.amber
@@ -1923,12 +1947,16 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         r1.addView(TextView(this).apply {
-            text = if (t.isDone) "[x]" else "[ ]"
+            // Kejadian berikutnya: [↻] pratinjau, tidak bisa dicentang
+            // (yang dicentang kejadian saat ini); ketuk = edit seri.
+            text = if (!isCurrent) "[↻]" else if (t.isDone) "[x]" else "[ ]"
             minWidth = dp(30)
             setPadding(0, 0, dp(4), 0)
             isClickable = true
-            TerminalTheme.styleText(this, if (t.isDone) palette.amber else palette.accent, 11.5f, true)
-            setOnClickListener { toggleCalTask(t) }
+            TerminalTheme.styleText(this,
+                if (!isCurrent) palette.fgMuted else if (t.isDone) palette.amber else palette.accent,
+                11.5f, true)
+            setOnClickListener { if (isCurrent) toggleCalTask(t) else openTask(t) }
         })
         r1.addView(catChip(t.categoryCode).apply {
             (layoutParams as LinearLayout.LayoutParams).setMargins(0, 0, dp(7), 0)
@@ -1937,8 +1965,8 @@ class MainActivity : AppCompatActivity() {
             text = t.title
             maxLines = 2
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            TerminalTheme.styleText(this, if (t.isDone) palette.fgMuted else palette.fg, 11.5f, true)
-            if (t.isDone) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+            TerminalTheme.styleText(this, if (isCurrent && t.isDone) palette.fgMuted else palette.fg, 11.5f, true)
+            if (isCurrent && t.isDone) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
         })
         if (!compact) r1.addView(TextView(this).apply {
             text = "edit ›"
@@ -1994,7 +2022,7 @@ class MainActivity : AppCompatActivity() {
                     "durasi ${t.durationMinutes} menit"
                 else -> null
             }
-            val repeatPart = if (t.repeatUnit != com.ciro.alarm.data.RepeatUnit.NONE)
+            val repeatPart = if (t.isRecurring())
                 "↻ ${repeatLabelOf(t)}" else null
             val repeatLine = listOfNotNull(repeatPart, durationPart)
                 .joinToString(" · ").takeIf { it.isNotEmpty() }
@@ -2055,26 +2083,24 @@ class MainActivity : AppCompatActivity() {
     private fun calDayRows(day: Long): View {
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val idLocale = Locale("id", "ID")
-        val list = repo.getTasks()
-            .filter { it.dateMillis > 0 && startOfDay(it.dateMillis) == day }
-            .sortedWith(compareBy({ it.timeHour < 0 }, { it.timeHour }, { it.timeMinute }))
+        val list = calOccurrences(day, day)
         if (list.isEmpty()) {
             wrap.addView(calIdleBox("0 tasks di tanggal ini. idle."))
-        } else list.forEach { wrap.addView(calTaskRow(it)) }
+        } else list.forEach { wrap.addView(calTaskRow(it.task, isCurrent = it.isCurrent)) }
         return wrap
     }
 
     private fun calDayTimeline(): View {
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val idLocale = Locale("id", "ID")
-        val n = repo.getTasks().count { it.dateMillis > 0 && startOfDay(it.dateMillis) == calSelectedDay }
+        val n = calOccurrences(calSelectedDay, calSelectedDay).size
         wrap.addView(calHead("task --" + SimpleDateFormat("d MMM", idLocale).format(Date(calSelectedDay)), n))
         wrap.addView(calDayRows(calSelectedDay))
         return wrap
     }
 
     /** Blok Harian: border + bg tint warna kategori, meta rentang jam, garis "now" merah. */
-    private fun calBlock(t: TaskItem): View {
+    private fun calBlock(t: TaskItem, isCurrent: Boolean = true): View {
         val color = catColor(t.categoryCode)
         val block = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2090,12 +2116,14 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         r1.addView(TextView(this).apply {
-            text = if (t.isDone) "[x]" else "[ ]"
+            text = if (!isCurrent) "[↻]" else if (t.isDone) "[x]" else "[ ]"
             minWidth = dp(30)
             setPadding(0, 0, dp(4), 0)
             isClickable = true
-            TerminalTheme.styleText(this, if (t.isDone) palette.amber else palette.accent, 11.5f, true)
-            setOnClickListener { toggleCalTask(t) }
+            TerminalTheme.styleText(this,
+                if (!isCurrent) palette.fgMuted else if (t.isDone) palette.amber else palette.accent,
+                11.5f, true)
+            setOnClickListener { if (isCurrent) toggleCalTask(t) else openTask(t) }
         })
         r1.addView(catChip(t.categoryCode).apply {
             (layoutParams as LinearLayout.LayoutParams).setMargins(0, 0, dp(7), 0)
@@ -2104,8 +2132,8 @@ class MainActivity : AppCompatActivity() {
             text = t.title
             maxLines = 2
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            TerminalTheme.styleText(this, if (t.isDone) palette.fgMuted else palette.fg, 11.5f, true)
-            if (t.isDone) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+            TerminalTheme.styleText(this, if (isCurrent && t.isDone) palette.fgMuted else palette.fg, 11.5f, true)
+            if (isCurrent && t.isDone) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
         })
         block.addView(r1)
         val start = Calendar.getInstance().apply {
@@ -2119,7 +2147,7 @@ class MainActivity : AppCompatActivity() {
         block.addView(TextView(this).apply {
             val range = "${fmt.format(start.time)}–${fmt.format(end.time)}"
             text = withTags(
-                if (isOverdue(t)) overdueMeta("", range) else range,
+                if (isCurrent && isOverdue(t)) overdueMeta("", range) else range,
                 t
             )
             setPadding(dp(34), dp(2), 0, 0)
@@ -2131,8 +2159,7 @@ class MainActivity : AppCompatActivity() {
     private fun calDayView(): View {
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val idLocale = Locale("id", "ID")
-        val dayTasks = repo.getTasks()
-            .filter { it.dateMillis > 0 && startOfDay(it.dateMillis) == calSelectedDay }
+        val dayTasks = calOccurrences(calSelectedDay, calSelectedDay)
         wrap.addView(calHead(
             "task --" + SimpleDateFormat("d MMM", idLocale).format(Date(calSelectedDay)), dayTasks.size
         ))
@@ -2141,12 +2168,12 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(1), dp(7), 0, dp(4))
             TerminalTheme.styleText(this, palette.fg, 11.5f, true)
         })
-        val noTime = dayTasks.filter { it.timeHour < 0 }
+        val noTime = dayTasks.filter { it.task.timeHour < 0 }
         if (noTime.isNotEmpty()) {
             wrap.addView(nsLabel("Tanpa Jam"))
-            noTime.forEach { wrap.addView(calTaskRow(it)) }
+            noTime.forEach { wrap.addView(calTaskRow(it.task, isCurrent = it.isCurrent)) }
         }
-        val byHour = dayTasks.filter { it.timeHour >= 0 }.groupBy { it.timeHour }
+        val byHour = dayTasks.filter { it.task.timeHour >= 0 }.groupBy { it.task.timeHour }
         val today = startOfDay(System.currentTimeMillis())
         val now = Calendar.getInstance()
         for (h in 0..23) {
@@ -2167,7 +2194,7 @@ class MainActivity : AppCompatActivity() {
                     calNowHourLabel = this
                 }
             })
-            val tasks = byHour[h].orEmpty().sortedBy { it.timeMinute }
+            val tasks = byHour[h].orEmpty().sortedBy { it.task.timeMinute }
             if (tasks.isEmpty()) {
                 val slot = FrameLayout(this).apply {
                     layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
@@ -2204,7 +2231,7 @@ class MainActivity : AppCompatActivity() {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 }
-                tasks.forEach { slot.addView(calBlock(it)) }
+                tasks.forEach { slot.addView(calBlock(it.task, it.isCurrent)) }
                 hourRow.addView(slot)
             }
             wrap.addView(hourRow)
