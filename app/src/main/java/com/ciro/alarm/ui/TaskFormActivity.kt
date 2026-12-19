@@ -254,8 +254,11 @@ class TaskFormActivity : AppCompatActivity() {
         }
         repeatMode = when {
             repeatUnit == RepeatUnit.NONE -> "tidak"
-            repeatUnit == RepeatUnit.DAY && repeatDays.containsAll(
-                listOf(Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY, Calendar.FRIDAY)
+            // Persis Sen..Jum saja yang "kerja". containsAll membuat
+            // kustom Sen..Sab ikut terbaca kerja, lalu Sabtu-nya hilang
+            // saat disimpan ulang.
+            repeatUnit == RepeatUnit.DAY && repeatDays == setOf(
+                Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY, Calendar.FRIDAY
             ) && repeatInterval == 1 -> "kerja"
             repeatInterval != 1 || repeatDays.isNotEmpty() -> "kustom"
             repeatUnit == RepeatUnit.DAY -> "harian"
@@ -299,7 +302,12 @@ class TaskFormActivity : AppCompatActivity() {
         val catFlow = FlowLayout(this)
         val catChips = mutableListOf<Pair<String, TextView>>()
         repo.getCategories().forEach { cat ->
-            val c = chip(cat.code); catChips.add(cat.code to c); catFlow.addView(c)
+            // Label chip sama seperti kartu/beranda: 3 huruf pertama nama
+            // (PRIBADI -> PRI, MAMA -> MAM), bukan kode internal (DEF).
+            // Kode internal tetap yang disimpan di task.
+            val short = cat.name.filter { it.isLetterOrDigit() }.take(3).uppercase()
+                .ifBlank { cat.code }
+            val c = chip(short); catChips.add(cat.code to c); catFlow.addView(c)
         }
         fun refreshCat() = catChips.forEach { (code, c) -> styleChip(c, code == selectedCat) }
         catChips.forEach { (code, c) -> c.setOnClickListener { selectedCat = code; refreshCat() } }
@@ -804,7 +812,7 @@ class TaskFormActivity : AppCompatActivity() {
                 Calendar.THURSDAY, Calendar.FRIDAY, Calendar.SATURDAY, Calendar.SUNDAY)
             val names = mapOf(Calendar.MONDAY to "Sen", Calendar.TUESDAY to "Sel", Calendar.WEDNESDAY to "Rab",
                 Calendar.THURSDAY to "Kam", Calendar.FRIDAY to "Jum", Calendar.SATURDAY to "Sab", Calendar.SUNDAY to "Min")
-            val dayPart = if (repeatUnit == RepeatUnit.WEEK && repeatDays.isNotEmpty())
+            val dayPart = if ((repeatUnit == RepeatUnit.WEEK || repeatUnit == RepeatUnit.DAY) && repeatDays.isNotEmpty())
                 " pada " + order.filter { it in repeatDays }.joinToString(", ") { names.getValue(it) } else ""
             repSummary.text = "Setiap $repeatInterval $unitName$dayPart"
         }
@@ -833,11 +841,14 @@ class TaskFormActivity : AppCompatActivity() {
             c.setOnClickListener {
                 repeatMode = mode
                 when (mode) {
-                    "tidak" -> repeatUnit = RepeatUnit.NONE
+                    // Ganti mode = hari pilihan mode lama dibuang. Tanpa ini
+                    // Sen..Jum dari "kerja"/kustom bocor ke mingguan/bulanan
+                    // (preview ikut hari lama, label kartu menyesatkan).
+                    "tidak" -> { repeatUnit = RepeatUnit.NONE; repeatDays.clear() }
                     "harian" -> { repeatUnit = RepeatUnit.DAY; repeatInterval = 1; repeatDays.clear() }
-                    "mingguan" -> { repeatUnit = RepeatUnit.WEEK; repeatInterval = 1 }
-                    "bulanan" -> { repeatUnit = RepeatUnit.MONTH; repeatInterval = 1 }
-                    "tahunan" -> { repeatUnit = RepeatUnit.YEAR; repeatInterval = 1 }
+                    "mingguan" -> { repeatUnit = RepeatUnit.WEEK; repeatInterval = 1; repeatDays.clear() }
+                    "bulanan" -> { repeatUnit = RepeatUnit.MONTH; repeatInterval = 1; repeatDays.clear() }
+                    "tahunan" -> { repeatUnit = RepeatUnit.YEAR; repeatInterval = 1; repeatDays.clear() }
                     "kerja" -> {
                         repeatUnit = RepeatUnit.DAY; repeatInterval = 1
                         repeatDays.clear()
@@ -996,6 +1007,29 @@ class TaskFormActivity : AppCompatActivity() {
                 if (repeatMode == "kustom") {
                     repeatInterval = etInterval.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
                 }
+                // Normalisasi final dari mode yang dipilih, bukan percaya
+                // sisa mutable set: "Setiap Hari Kerja" selalu tersimpan
+                // DAY + Sen..Jum (preview melompati Sab/Min), mode polos
+                // selalu tanpa hari pilihan, kustom memakai hari yang
+                // dicentang (bulan/tahun tidak memakai hari pilihan).
+                val workDays = listOf(Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY,
+                    Calendar.THURSDAY, Calendar.FRIDAY)
+                val (saveRepeatUnit, saveRepeatInterval, saveRepeatDays) = when (repeatMode) {
+                    "tidak" -> Triple(RepeatUnit.NONE, 1, emptyList<Int>())
+                    "harian" -> Triple(RepeatUnit.DAY, 1, emptyList<Int>())
+                    "kerja" -> Triple(RepeatUnit.DAY, 1, workDays)
+                    "mingguan" -> Triple(RepeatUnit.WEEK, 1, emptyList<Int>())
+                    "bulanan" -> Triple(RepeatUnit.MONTH, 1, emptyList<Int>())
+                    "tahunan" -> Triple(RepeatUnit.YEAR, 1, emptyList<Int>())
+                    else -> Triple(
+                        repeatUnit,
+                        repeatInterval.coerceAtLeast(1),
+                        if (repeatUnit == RepeatUnit.DAY || repeatUnit == RepeatUnit.WEEK)
+                            repeatDays.filter { it in 1..7 }.distinct()
+                                .sortedBy { (it + 5) % 7 }
+                        else emptyList()
+                    )
+                }
                 if (remCustom) computeCustomRem()
                 val duration = when {
                     noDate -> 0
@@ -1015,10 +1049,10 @@ class TaskFormActivity : AppCompatActivity() {
                     reminderMinutes = reminderMinutes,
                     reminderEnabled = !noDate && reminderMinutes >= 0,
                     constantReminder = !noDate && constantOn,
-                    repeatUnit = repeatUnit,
-                    repeatInterval = repeatInterval,
+                    repeatUnit = saveRepeatUnit,
+                    repeatInterval = saveRepeatInterval,
                     repeatBasis = repeatBasis,
-                    repeatDays = repeatDays.toList(),
+                    repeatDays = saveRepeatDays,
                     notes = etNotes.text.toString().trim(),
                     subtasks = subtasks.toList()
                 )

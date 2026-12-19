@@ -701,8 +701,15 @@ class MainActivity : AppCompatActivity() {
         // Senin, Selasa, Rabu, Kamis, dan Jumat ikut tampil di seksi
         // tanggalnya). Kejadian asli yang sudah tampil tidak didobel.
         // Hanya pratinjau tampilan — tidak disimpan, alarm tidak berubah.
+        // Satu kartu pratinjau per kejadian: seri dobel (judul+kategori+
+        // tanggal+jam sama) tidak menampilkan pratinjau dobel. Kategori
+        // dan jam ikut kunci, jadi Absen Sore PRI 16:00 dan MAM 15:30
+        // tetap dua kartu berbeda seperti seharusnya.
         val previews = dated.flatMap {
             recurringPreviews(it, todayEnd, tujuhHariEnd)
+        }.distinctBy {
+            listOf(it.title.lowercase(), it.categoryCode, startOfDay(it.dateMillis),
+                it.timeHour, it.timeMinute)
         }
         fun withPreviews(
             items: List<TaskItem>, inRange: (Long) -> Boolean
@@ -783,10 +790,18 @@ class MainActivity : AppCompatActivity() {
                 if (t.timeHour >= 0) {
                     set(Calendar.HOUR_OF_DAY, t.timeHour)
                     set(Calendar.MINUTE, t.timeMinute.coerceAtLeast(0))
+                } else {
+                    // Tanpa jam eksplisit: pertahankan jam yang menempel di
+                    // dateMillis asli, jangan jatuh ke tengah malam.
+                    val orig = Calendar.getInstance().apply { timeInMillis = t.dateMillis }
+                    set(Calendar.HOUR_OF_DAY, orig.get(Calendar.HOUR_OF_DAY))
+                    set(Calendar.MINUTE, orig.get(Calendar.MINUTE))
                 }
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }.timeInMillis
+            // Kategori/jam/pengulangan persis task asli; hanya tanggal
+            // kejadian ini yang berubah.
             result += t.copy(dateMillis = previewMillis, snoozeUntilMillis = 0L)
             day = advanceRecurringDay(t, day) ?: break
             guard++

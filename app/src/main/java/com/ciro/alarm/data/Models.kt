@@ -77,7 +77,11 @@ data class TaskItem(
         put("repeatUnit", repeatUnit.name)
         put("repeatInterval", repeatInterval)
         put("repeatBasis", repeatBasis.name)
-        put("repeatDays", JSONArray(repeatDays))
+        // Hari pilihan selalu unik, valid (Calendar 1..7), urut Senin..Minggu
+        // supaya label/preview tidak berubah-ubah karena urutan simpan.
+        put("repeatDays", JSONArray(
+            repeatDays.filter { it in 1..7 }.distinct().sortedBy { (it + 5) % 7 }
+        ))
         put("notes", notes)
         put("subtasks", JSONArray().apply {
             subtasks.forEach { st ->
@@ -113,7 +117,10 @@ data class TaskItem(
 
         fun fromJson(obj: JSONObject): TaskItem {
             val daysArr = obj.optJSONArray("repeatDays") ?: JSONArray()
-            val days = (0 until daysArr.length()).map { daysArr.getInt(it) }
+            // Backup lama bisa membawa hari dobel/tidak valid; bersihkan di
+            // pintu masuk supaya preview & completeOccurrence konsisten.
+            val days = (0 until daysArr.length()).map { daysArr.optInt(it, 0) }
+                .filter { it in 1..7 }.distinct().sortedBy { (it + 5) % 7 }
             val subArr = obj.optJSONArray("subtasks") ?: JSONArray()
             val subs = (0 until subArr.length()).map {
                 val s = subArr.getJSONObject(it)
