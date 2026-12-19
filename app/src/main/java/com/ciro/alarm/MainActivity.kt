@@ -1787,28 +1787,40 @@ class MainActivity : AppCompatActivity() {
         return wrap
     }
 
-    /** Baris list mockup: jam kiri amber, [x], chip, judul, edit ›, meta "default 18 Des 00:00". */
+    /** Baris list: jam persis di kiri (merah + "terlewat" di bawahnya kalau lewat),
+     *  [x], chip, judul, edit ›. Tanpa meta kategori/tanggal biar ringkas;
+     *  #tag tetap tampil sebagai baris sendiri kalau ada. */
     private fun calTaskRow(t: TaskItem): View {
-        val idLocale = Locale("id", "ID")
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, dp(6), 0, 0) }
         }
-        row.addView(TextView(this).apply {
-            text = if (t.timeHour >= 0) String.format(Locale.getDefault(), "%02d:00", t.timeHour) else "--:--"
-            minWidth = dp(48)
+        val overdue = isOverdue(t)
+        row.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            minimumWidth = dp(48)
             setPadding(0, dp(8), dp(6), 0)
-            TerminalTheme.styleText(
-                this,
-                when {
-                    isOverdue(t) -> palette.danger
-                    t.timeHour >= 0 -> palette.amber
-                    else -> palette.fgMuted
-                },
-                11f, true
-            )
+            addView(TextView(this@MainActivity).apply {
+                text = if (t.timeHour >= 0)
+                    String.format(Locale.getDefault(), "%02d:%02d", t.timeHour, t.timeMinute)
+                else "--:--"
+                TerminalTheme.styleText(
+                    this,
+                    when {
+                        overdue -> palette.danger
+                        t.timeHour >= 0 -> palette.amber
+                        else -> palette.fgMuted
+                    },
+                    11f, true
+                )
+            })
+            if (overdue) addView(TextView(this@MainActivity).apply {
+                text = "terlewat"
+                setPadding(0, dp(2), 0, 0)
+                TerminalTheme.styleText(this, palette.danger, 8.5f, true)
+            })
         })
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1847,19 +1859,23 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { openTask(t) }
         })
         card.addView(r1)
-        val catName = repo.getCategories().find { it.code == t.categoryCode }?.name ?: "default"
-        card.addView(TextView(this).apply {
-            val time = if (t.timeHour >= 0)
-                String.format(Locale.getDefault(), " %02d:%02d", t.timeHour, t.timeMinute) else ""
-            val dateTime = "${SimpleDateFormat("d MMM", idLocale).format(Date(t.dateMillis))}$time"
-            text = withTags(
-                if (isOverdue(t)) overdueMeta("${catName.lowercase()} ", dateTime)
-                else "${catName.lowercase()} $dateTime",
-                t
-            )
-            setPadding(dp(34), dp(3), 0, 0)
-            TerminalTheme.styleText(this, palette.fgMuted, 10f, false)
-        })
+        if (t.tags.isNotEmpty()) {
+            card.addView(TextView(this).apply {
+                text = android.text.SpannableStringBuilder().apply {
+                    t.tags.forEachIndexed { i, tag ->
+                        if (i > 0) append("  ")
+                        val start = length
+                        append("#").append(tag)
+                        setSpan(ForegroundColorSpan(palette.amber), start, length,
+                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        setSpan(StyleSpan(Typeface.BOLD), start, length,
+                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                }
+                setPadding(dp(34), dp(3), 0, 0)
+                TerminalTheme.styleText(this, palette.fgMuted, 10f, false)
+            })
+        }
         row.addView(card)
         return row
     }
