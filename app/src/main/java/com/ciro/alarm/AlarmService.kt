@@ -20,10 +20,6 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.ciro.alarm.data.TaskItem
 import com.ciro.alarm.data.TaskRepository
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 class AlarmService : Service() {
     private var mediaPlayer: MediaPlayer? = null
@@ -76,7 +72,7 @@ class AlarmService : Service() {
         }
         val text = when {
             isTest -> "// ini alarm tes, bukan task beneran"
-            task != null -> detailText(repo, task)
+            task != null -> noteSubtaskText(task)
             else -> "// task pemicu alarm ini sudah tidak ada"
         }
 
@@ -101,7 +97,7 @@ class AlarmService : Service() {
             builder.setContentTitle(title)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setOngoing(sticky)
-            if (showDetail) {
+            if (showDetail && text.isNotBlank()) {
                 builder.setContentText(text)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             }
@@ -161,44 +157,21 @@ class AlarmService : Service() {
         )
     }
 
-    /** "FAM keluarga · Hari ini 12:30 · pengingat tepat waktu" (mockup). */
-    private fun detailText(repo: TaskRepository, task: TaskItem): String {
-        val catName = repo.getCategories().firstOrNull { it.code == task.categoryCode }
-            ?.name?.lowercase() ?: task.categoryCode.lowercase()
-        val dayLabel = relativeDay(task.dateMillis)
-        val timeStr = if (task.timeHour >= 0)
-            String.format(Locale.getDefault(), " %02d:%02d", task.timeHour, task.timeMinute)
-        else ""
-        val reminder = when {
-            task.reminderMinutes == 0 -> "pengingat tepat waktu"
-            task.reminderMinutes > 0 -> "pengingat ${task.reminderMinutes}m sebelum"
-            task.constantReminder -> "pengingat konstan"
-            else -> ""
+    /**
+     * Isi notif task: catatan lalu subtask, sama seperti kartu task/layar
+     * alarm. Kategori, hari, dan jenis pengingat sengaja tidak ditampilkan.
+     * Kalau dua-duanya kosong hasilnya kosong, jadi notif hanya judul task.
+     */
+    private fun noteSubtaskText(task: TaskItem): String {
+        val lines = mutableListOf<String>()
+        task.notes.trim().takeIf { it.isNotEmpty() }?.let { lines += "// $it" }
+        task.subtasks.forEach { subtask ->
+            val title = subtask.title.trim()
+            if (title.isNotEmpty()) {
+                lines += "└─ ${if (subtask.isDone) "[x]" else "[ ]"} $title"
+            }
         }
-        return listOf(
-            "${task.categoryCode} $catName",
-            "$dayLabel$timeStr",
-            reminder
-        ).filter { it.isNotEmpty() }.joinToString(" · ")
-    }
-
-    private fun relativeDay(millis: Long): String {
-        if (millis <= 0L) return "Tanpa tanggal"
-        fun startOfDay(ms: Long): Long = Calendar.getInstance().apply {
-            timeInMillis = ms
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val diffDays = (startOfDay(millis) - startOfDay(System.currentTimeMillis())) /
-            86_400_000L
-        return when (diffDays) {
-            0L -> "Hari ini"
-            1L -> "Besok"
-            -1L -> "Kemarin"
-            else -> SimpleDateFormat("dd MMM", Locale("id", "ID")).format(Date(millis))
-        }
+        return lines.joinToString("\n")
     }
 
     @Suppress("DEPRECATION")
