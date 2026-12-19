@@ -273,6 +273,19 @@ class TaskAdapter(
         h.countdownTv.alpha = 0f
         h.countdownTv.visibility = View.GONE
         listOf(h.checkTv, h.catTv, h.main, h.side).forEach { it.alpha = 1f }
+        setContentClickable(h, true)
+    }
+
+    /** Anak kartu yang bisa diklik ([ ], chip kategori, edit, subtask).
+     *  Saat isi kartu memudar jadi tulisan hitung mundur, klik mereka
+     *  dimatikan: yang tidak terlihat tidak boleh bisa kepencet
+     *  (mis. [ ] tak terlihat malah menyelesaikan task). Sentuhan
+     *  tembus ke kartu, jadi tap tetap membuka edit seperti biasa. */
+    private fun setContentClickable(h: TaskVH, clickable: Boolean) {
+        h.checkTv.isClickable = clickable
+        h.catTv.isClickable = clickable
+        h.editTv.isClickable = clickable
+        for (i in 0 until h.subsBox.childCount) h.subsBox.getChildAt(i).isClickable = clickable
     }
 
     private fun dueMillis(item: TaskItem): Long? {
@@ -304,6 +317,7 @@ class TaskAdapter(
     }
 
     private fun countdownLabel(due: Long): String {
+        if (due <= System.currentTimeMillis()) return "terlewat"
         val mins = ((due - System.currentTimeMillis()) / 60_000L).toInt()
         return when {
             mins < 1 -> "sebentar lagi"
@@ -340,6 +354,8 @@ class TaskAdapter(
         h.countdownTv.alpha = 0f
         TerminalTheme.styleText(h.countdownTv, palette.accent, 20f, true)
         var lastLabel = ""
+        var contentClickable = true
+        var expiryReported = false
         val content = listOf(h.checkTv, h.catTv, h.main, h.side)
         h.nearestAnimator = ValueAnimator.ofFloat(0f, 6000f).apply {
             duration = 6000L
@@ -361,6 +377,19 @@ class TaskAdapter(
                 // Ikuti kartu saat digeser biar tulisan tidak melayang di tempat.
                 h.countdownTv.translationX = h.card.translationX
                 content.forEach { it.alpha = 1f - countdownAlpha }
+                // Isi yang sudah hampir hilang tidak boleh bisa diklik.
+                val clickable = countdownAlpha < 0.5f
+                if (clickable != contentClickable) {
+                    contentClickable = clickable
+                    setContentClickable(h, clickable)
+                }
+                // Jamnya tiba selagi daftar terbuka: minta refresh sekali
+                // (di-post biar tidak rebind di tengah callback animator)
+                // supaya border pindah ke task berikutnya.
+                if (!expiryReported && due <= System.currentTimeMillis()) {
+                    expiryReported = true
+                    h.card.post { if (h.boundTaskId == item.id) onNearestExpired() }
+                }
             }
             start()
         }
