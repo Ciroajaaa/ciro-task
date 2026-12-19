@@ -385,10 +385,45 @@ class TaskAdapter(
         else "tanpa tanggal"
         val timeStr = if (item.dateMillis > 0 && item.timeHour >= 0)
             String.format(Locale.getDefault(), " %02d:%02d", item.timeHour, item.timeMinute) else ""
+        // Terlewat: belum selesai dan jatuh temponya sudah lewat.
+        // Berjam = tanggal+jam itu sudah lewat dari sekarang; tanpa jam =
+        // harinya sudah sebelum hari ini. Task selesai/SKIP tidak ditandai.
+        val overdue = if (item.isDone || item.wontDo || item.dateMillis <= 0) false else {
+            val due = java.util.Calendar.getInstance().apply {
+                timeInMillis = item.dateMillis
+                if (item.timeHour >= 0) {
+                    // Berjam: lewat begitu jamnya terlewati.
+                    set(java.util.Calendar.HOUR_OF_DAY, item.timeHour)
+                    set(java.util.Calendar.MINUTE, item.timeMinute)
+                    set(java.util.Calendar.SECOND, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                } else {
+                    // Tanpa jam: jatuh tempo habis di akhir hari itu.
+                    set(java.util.Calendar.HOUR_OF_DAY, 23)
+                    set(java.util.Calendar.MINUTE, 59)
+                    set(java.util.Calendar.SECOND, 59)
+                    set(java.util.Calendar.MILLISECOND, 999)
+                }
+            }
+            due.timeInMillis < System.currentTimeMillis()
+        }
         // Urutan kartu: 1 kategori + tanggal/jam; 2 #tag + pin;
         // 3 ulangi; 4 pengingat; 5 catatan; 6 subtask.
         // Baris kosong disembunyikan (GONE).
-        h.metaTv.text = "${categoryName(item.categoryCode).lowercase()}  $dateStr$timeStr"
+        val metaPrefix = "${categoryName(item.categoryCode).lowercase()}  "
+        h.metaTv.text = if (overdue) {
+            // Tanggal/jam merah + "terlewat" di samping jamnya.
+            SpannableStringBuilder(metaPrefix + dateStr + timeStr + " terlewat").apply {
+                setSpan(
+                    ForegroundColorSpan(palette.danger),
+                    metaPrefix.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                setSpan(
+                    StyleSpan(Typeface.BOLD),
+                    metaPrefix.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+        } else metaPrefix + dateStr + timeStr
         TerminalTheme.styleText(h.metaTv, palette.fgMuted, 10.5f, false)
         val sb2 = SpannableStringBuilder()
         fun addTag(text: String, color: Int) {

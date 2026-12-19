@@ -653,8 +653,18 @@ class MainActivity : AppCompatActivity() {
         // "7 Hari Berikutnya" = setelah Besok s/d hari ke-+7 (inklusif),
         // jadi batas atas eksklusifnya awal hari ke-+8.
         val tujuhHariEnd = todayStart + 8 * 86_400_000L
+        // Urut kronologis jatuh tempo: hari dulu, lalu jam dari yang
+        // terkecil (06:00 sebelum 07:30 sebelum 15:00). dateMillis saja
+        // tidak cukup — isinya bisa jam saat task dibuat/dipilih di
+        // kalender, bukan jam task-nya (timeHour/timeMinute).
         // dateMillis <= 0 = tanpa tanggal: urut paling belakang, bukan epoch.
-        fun dateKey(t: TaskItem): Long = if (t.dateMillis > 0) t.dateMillis else Long.MAX_VALUE
+        // Task bertanggal tanpa jam ditaruh setelah yang berjam di hari sama.
+        fun dayKey(t: TaskItem): Long =
+            if (t.dateMillis > 0) startOfDay(t.dateMillis) else Long.MAX_VALUE
+        val byDueTime = compareBy<TaskItem> { dayKey(it) }
+            .thenBy { it.timeHour < 0 }
+            .thenBy { it.timeHour }
+            .thenBy { it.timeMinute }
         val all = repo.getTasks()
             .filter { currentCat == "ALL" || it.categoryCode == currentCat }
             .filter {
@@ -663,11 +673,16 @@ class MainActivity : AppCompatActivity() {
             }
             .sortedWith(
                 when (sortMode) {
-                    "prioritas" -> compareByDescending<TaskItem> { it.pinned }
-                        .thenByDescending { it.priority }.thenBy { dateKey(it) }
-                    "kategori" -> compareByDescending<TaskItem> { it.pinned }
-                        .thenBy { it.categoryCode }.thenBy { dateKey(it) }
-                    else -> compareByDescending<TaskItem> { it.pinned }.thenBy { dateKey(it) }
+                    // Mode prioritas/kategori pilihan user sendiri lewat
+                    // filter: kunci itu tetap utama, jam jadi penentu
+                    // berikutnya. Mode tanggal (default) murni waktu —
+                    // pin tidak melompat ke atas, task pinned sudah punya
+                    // seksi Ditandai sendiri.
+                    "prioritas" -> compareByDescending<TaskItem> { it.priority }
+                        .then(byDueTime)
+                    "kategori" -> compareBy<TaskItem> { it.categoryCode }
+                        .then(byDueTime)
+                    else -> byDueTime
                 }
             )
         // Pengelompokan ala TickTick (Bahasa Indonesia). Task selesai /
@@ -773,8 +788,36 @@ class MainActivity : AppCompatActivity() {
     private fun categoryNameOf(code: String): String =
         repo.getCategories().find { it.code == code }?.name ?: code
 
+    /** Terlewat: belum selesai/SKIP dan jatuh temponya sudah lewat.
+     *  Berjam = tanggal+jam lewat; tanpa jam = harinya sudah sebelum hari ini.
+     *  Sama seperti penanda di kartu halaman Task (TaskAdapter). */
+    private fun isOverdue(t: TaskItem): Boolean {
+        if (t.isDone || t.wontDo || t.dateMillis <= 0) return false
+        val due = Calendar.getInstance().apply {
+            timeInMillis = t.dateMillis
+            if (t.timeHour >= 0) {
+                set(Calendar.HOUR_OF_DAY, t.timeHour)
+                set(Calendar.MINUTE, t.timeMinute)
+                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            } else {
+                set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59)
+                set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999)
+            }
+        }
+        return due.timeInMillis < System.currentTimeMillis()
+    }
+
+    /** Meta dengan bagian tanggal/jam (mulai [redFrom]) merah bold + " terlewat". */
+    private fun overdueMeta(prefix: String, dateTime: String): CharSequence =
+        android.text.SpannableStringBuilder(prefix + dateTime + " terlewat").apply {
+            setSpan(ForegroundColorSpan(palette.danger), prefix.length, length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(StyleSpan(Typeface.BOLD), prefix.length, length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+
     /** Tempel "#tag" amber tebal di akhir teks meta (tag terpisah dari kategori). */
-    private fun withTags(base: String, t: TaskItem): CharSequence {
+    private fun withTags(base: CharSequence, t: TaskItem): CharSequence {
         if (t.tags.isEmpty()) return base
         val sb = android.text.SpannableStringBuilder(base)
         t.tags.forEach { tag ->
@@ -1015,8 +1058,9 @@ class MainActivity : AppCompatActivity() {
             for (c in 0 until 2) {
                 val q = quads[r * 2 + c]
                 val items = (byQuad[q.n] ?: emptyList()).sortedWith(
-                    compareBy({ it.isDone }, { !it.pinned },
-                        { if (it.dateMillis > 0) it.dateMillis else Long.MAX_VALUE })
+                    compareBy<TaskItem>({ it.isDone }, { !it.pinned },
+                        { if (it.dateMillis > 0) startOfDay(it.dateMillis) else Long.MAX_VALUE },
+                        { it.timeHour < 0 }, { it.timeHour }, { it.timeMinute })
                 )
                 // Stripe atas warna kuadran, sisanya border netral; tinggi ngikut isi.
                 val cell = LinearLayout(this).apply {
@@ -1101,9 +1145,16 @@ class MainActivity : AppCompatActivity() {
                     })
                     texts.addView(TextView(this).apply {
                         if (t.dateMillis > 0) {
-                            text = withTags(SimpleDateFormat(
-                                if (t.timeHour >= 0) "d MMM, HH:mm" else "d MMM", idLocale
-                            ).format(Date(t.dateMillis)), t)
+                            // Jam task ada di timeHour/timeMinute; dateMillis
+                            // bisa berisi jam saat task dibuat/dipilih.
+                            val dateTime = SimpleDateFormat("d MMM", idLocale)
+                                .format(Date(t.dateMillis)) +
+                                if (t.timeHour >= 0) String.format(
+                                    Locale.getDefault(), ", %02d:%02d", t.timeHour, t.timeMinute
+                                ) else ""
+                            text = withTags(
+                                if (isOverdue(t)) overdueMeta("", dateTime) else dateTime, t
+                            )
                             TerminalTheme.styleText(this, android.graphics.Color.parseColor("#4DA3FF"), 9.5f, false)
                         } else {
                             text = withTags("tanpa tanggal", t)
@@ -1749,7 +1800,15 @@ class MainActivity : AppCompatActivity() {
             text = if (t.timeHour >= 0) String.format(Locale.getDefault(), "%02d:00", t.timeHour) else "--:--"
             minWidth = dp(48)
             setPadding(0, dp(8), dp(6), 0)
-            TerminalTheme.styleText(this, if (t.timeHour >= 0) palette.amber else palette.fgMuted, 11f, true)
+            TerminalTheme.styleText(
+                this,
+                when {
+                    isOverdue(t) -> palette.danger
+                    t.timeHour >= 0 -> palette.amber
+                    else -> palette.fgMuted
+                },
+                11f, true
+            )
         })
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1792,8 +1851,11 @@ class MainActivity : AppCompatActivity() {
         card.addView(TextView(this).apply {
             val time = if (t.timeHour >= 0)
                 String.format(Locale.getDefault(), " %02d:%02d", t.timeHour, t.timeMinute) else ""
+            val dateTime = "${SimpleDateFormat("d MMM", idLocale).format(Date(t.dateMillis))}$time"
             text = withTags(
-                "${catName.lowercase()} ${SimpleDateFormat("d MMM", idLocale).format(Date(t.dateMillis))}$time", t
+                if (isOverdue(t)) overdueMeta("${catName.lowercase()} ", dateTime)
+                else "${catName.lowercase()} $dateTime",
+                t
             )
             setPadding(dp(34), dp(3), 0, 0)
             TerminalTheme.styleText(this, palette.fgMuted, 10f, false)
@@ -1865,8 +1927,13 @@ class MainActivity : AppCompatActivity() {
         val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
         val catName = repo.getCategories().find { it.code == t.categoryCode }?.name ?: "default"
         block.addView(TextView(this).apply {
+            val range = "${fmt.format(start.time)}–${fmt.format(end.time)}"
             text = withTags(
-                "${fmt.format(start.time)}–${fmt.format(end.time)} · ${t.categoryCode} ${catName.lowercase()}", t
+                if (isOverdue(t))
+                    android.text.SpannableStringBuilder(overdueMeta("", range))
+                        .append(" · ${t.categoryCode} ${catName.lowercase()}")
+                else "$range · ${t.categoryCode} ${catName.lowercase()}",
+                t
             )
             setPadding(dp(34), dp(2), 0, 0)
             TerminalTheme.styleText(this, color, 10f, true)
