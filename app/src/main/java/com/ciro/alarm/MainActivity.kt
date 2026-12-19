@@ -31,7 +31,9 @@ import android.text.style.StyleSpan
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -65,6 +67,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
     private lateinit var repo: TaskRepository
@@ -1164,6 +1167,124 @@ class MainActivity : AppCompatActivity() {
         renderPage()
     }
 
+    /** Geser ‹ › / swipe: Harian pindah hari, Bulan & Daftar pindah bulan. */
+    private fun calNavigate(delta: Int) {
+        if (calMode == "harian") {
+            calSelectedDay += delta * 86_400_000L; calCursorDay = calSelectedDay
+        } else calCursorDay = Calendar.getInstance().apply {
+            timeInMillis = calCursorDay; add(Calendar.MONTH, delta)
+        }.timeInMillis
+        renderPage()
+    }
+
+    /**
+     * ScrollView Kalender + swipe horizontal: geser kiri = berikutnya
+     * (bulan depan / besok), geser kanan = sebelumnya (bulan lalu / kemarin).
+     * Sentuhan hanya diambil alih kalau gerakan jelas mendatar; scroll vertikal,
+     * tap task, dan checkbox tetap diteruskan seperti biasa.
+     */
+    private fun calSwipeScrollView(inner: LinearLayout): ScrollView {
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        val swipeThreshold = dp(56)
+        return object : ScrollView(this@MainActivity) {
+            private var downX = 0f
+            private var downY = 0f
+            private var activePointerId = MotionEvent.INVALID_POINTER_ID
+            private var tracking = false
+            private var horizontal = false
+            private var verticalLocked = false
+
+            private fun resetSwipe() {
+                tracking = false
+                horizontal = false
+                verticalLocked = false
+                activePointerId = MotionEvent.INVALID_POINTER_ID
+            }
+
+            private fun startTracking(ev: MotionEvent) {
+                downX = ev.x
+                downY = ev.y
+                activePointerId = ev.getPointerId(0)
+                tracking = true
+                horizontal = false
+                verticalLocked = false
+            }
+
+            /** true kalau gerakan sudah jelas mendatar dan swipe boleh diambil alih. */
+            private fun isHorizontalDrag(ev: MotionEvent): Boolean {
+                if (!tracking || verticalLocked) return false
+                val idx = ev.findPointerIndex(activePointerId)
+                if (idx < 0) return false
+                val dx = ev.getX(idx) - downX
+                val dy = ev.getY(idx) - downY
+                if (abs(dy) > touchSlop && abs(dy) >= abs(dx)) {
+                    // Sudah niat scroll vertikal: jangan berubah jadi swipe.
+                    verticalLocked = true
+                    return false
+                }
+                return abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.5f
+            }
+
+            override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> startTracking(ev)
+                    MotionEvent.ACTION_MOVE -> {
+                        if (!horizontal && isHorizontalDrag(ev)) {
+                            horizontal = true
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                            return true // anak terima ACTION_CANCEL: tap/checkbox batal
+                        }
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> resetSwipe()
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> resetSwipe()
+                }
+                return super.onInterceptTouchEvent(ev)
+            }
+
+            override fun onTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        if (!tracking) startTracking(ev)
+                        return super.onTouchEvent(ev)
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (horizontal || isHorizontalDrag(ev)) {
+                            horizontal = true
+                            return true // tahan scroll vertikal selama swipe
+                        }
+                        return super.onTouchEvent(ev)
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (horizontal) {
+                            val idx = ev.findPointerIndex(activePointerId)
+                                .takeIf { it >= 0 } ?: ev.actionIndex
+                            val dx = ev.getX(idx) - downX
+                            resetSwipe()
+                            if (abs(dx) >= swipeThreshold) {
+                                calNavigate(if (dx < 0) 1 else -1)
+                            }
+                            return true
+                        }
+                        resetSwipe()
+                        return super.onTouchEvent(ev)
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        resetSwipe()
+                        return super.onTouchEvent(ev)
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        resetSwipe()
+                        return super.onTouchEvent(ev)
+                    }
+                }
+                return super.onTouchEvent(ev)
+            }
+        }.apply {
+            setBackgroundColor(palette.bg)
+            addView(inner)
+        }
+    }
+
     private fun kalenderPage(): View {
         val frame = FrameLayout(this)
         val box = pageBox()
@@ -1191,14 +1312,7 @@ class MainActivity : AppCompatActivity() {
             TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1))
         })
         listOf("‹" to -1, "›" to 1).forEach { (sym, delta) ->
-            val b = topBarTextBtn(sym) {
-                if (calMode == "harian") {
-                    calSelectedDay += delta * 86_400_000L; calCursorDay = calSelectedDay
-                } else calCursorDay = Calendar.getInstance().apply {
-                    timeInMillis = calCursorDay; add(Calendar.MONTH, delta)
-                }.timeInMillis
-                renderPage()
-            }
+            val b = topBarTextBtn(sym) { calNavigate(delta) }
             (b.layoutParams as? LinearLayout.LayoutParams)?.setMargins(dp(6), 0, 0, 0)
             top.addView(b)
         }
@@ -1214,7 +1328,7 @@ class MainActivity : AppCompatActivity() {
         box.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64))
         })
-        val sv = scrollPage(box)
+        val sv = calSwipeScrollView(box)
         frame.addView(sv)
         frame.addView(addFabButton())
         // Harian hari ini: langsung mendarat di jam sekarang, kayak mockup.
