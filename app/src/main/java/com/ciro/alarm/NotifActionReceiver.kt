@@ -49,12 +49,10 @@ class NotifActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_SELESAI -> {
                 if (task != null) {
-                    val doneTask = task.copy(
-                        isDone = true,
-                        completedAtMillis = System.currentTimeMillis()
-                    )
-                    repo.upsertTask(doneTask)
-                    AlarmScheduler.cancel(context, doneTask)
+                    val result = task.completeOccurrence()
+                    result.forEach { repo.upsertTask(it) }
+                    if (result.size > 1) AlarmScheduler.schedule(context, result[1])
+                    else AlarmScheduler.cancel(context, result[0])
                 } else if (isTest) {
                     // Test menimpa next_alarm: pasang lagi alarm task asli.
                     AlarmScheduler.rescheduleNearest(context)

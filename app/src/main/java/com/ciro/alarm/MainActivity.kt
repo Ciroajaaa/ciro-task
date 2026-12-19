@@ -526,11 +526,15 @@ class MainActivity : AppCompatActivity() {
             rows = emptyList(), palette = palette,
             categoryName = { code -> repo.getCategories().find { it.code == code }?.name ?: code },
             onToggleDone = { t ->
-                val updated = t.copy(
-                    isDone = !t.isDone,
-                    completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
-                )
-                repo.upsertTask(updated); AlarmScheduler.schedule(this, updated)
+                if (t.isDone) {
+                    val updated = t.copy(isDone = false, completedAtMillis = 0L)
+                    repo.upsertTask(updated); AlarmScheduler.schedule(this, updated)
+                } else {
+                    val result = t.completeOccurrence()
+                    result.forEach { repo.upsertTask(it) }
+                    if (result.size > 1) AlarmScheduler.schedule(this, result[1])
+                    else AlarmScheduler.cancel(this, result[0])
+                }
                 refreshTaskRows(); renderChips()
             },
             onToggleSubtask = { t, subId ->
@@ -542,8 +546,10 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this, TaskFormActivity::class.java).putExtra("task_id", t.id))
             },
             onSwipeComplete = { t ->
-                val doneTask = t.copy(isDone = true, completedAtMillis = System.currentTimeMillis())
-                repo.upsertTask(doneTask); AlarmScheduler.cancel(this, doneTask)
+                val result = t.completeOccurrence()
+                result.forEach { repo.upsertTask(it) }
+                if (result.size > 1) AlarmScheduler.schedule(this, result[1])
+                else AlarmScheduler.cancel(this, result[0])
                 refreshTaskRows(); renderChips()
                 Snackbar.make(root, "[x] ${t.title}", Snackbar.LENGTH_SHORT).show()
             },
@@ -895,26 +901,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun repeatLabelOf(t: TaskItem): String {
-        val unit = when (t.repeatUnit) {
-            com.ciro.alarm.data.RepeatUnit.DAY -> "hari"
-            com.ciro.alarm.data.RepeatUnit.WEEK -> "minggu"
-            com.ciro.alarm.data.RepeatUnit.MONTH -> "bulan"
-            com.ciro.alarm.data.RepeatUnit.YEAR -> "tahun"
-            com.ciro.alarm.data.RepeatUnit.NONE -> ""
-        }
-        // Mockup menulis interval dalam hari: tiap 7 hari, tiap 14 hari, dst.
-        val days = when (t.repeatUnit) {
-            com.ciro.alarm.data.RepeatUnit.WEEK -> t.repeatInterval * 7
-            else -> t.repeatInterval
-        }
-        val base = if (t.repeatUnit == com.ciro.alarm.data.RepeatUnit.WEEK)
-            "tiap $days hari" else "tiap ${t.repeatInterval} $unit"
-        // Hari pilihan (repeatDays) ikut ditampilkan seperti kartu Task:
-        // "tiap 1 hari · Sen,Sel,Rab,Kam,Jum".
-        val dayNames = t.repeatDays.sorted().joinToString(",") { calDayName(it) }
-        return base + if (dayNames.isNotEmpty()) " · $dayNames" else ""
-    }
+    private fun repeatLabelOf(t: TaskItem): String = t.repeatLabel()
 
     private fun calDayName(calDay: Int): String = when (calDay) {
         Calendar.MONDAY -> "Sen"; Calendar.TUESDAY -> "Sel"
@@ -994,12 +981,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleTaskDone(t: TaskItem) {
-        val updated = t.copy(
-            isDone = !t.isDone,
-            completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
-        )
-        repo.upsertTask(updated)
-        AlarmScheduler.schedule(this, updated)
+        if (t.isDone) {
+            val updated = t.copy(isDone = false, completedAtMillis = 0L)
+            repo.upsertTask(updated); AlarmScheduler.schedule(this, updated)
+        } else {
+            val result = t.completeOccurrence()
+            result.forEach { repo.upsertTask(it) }
+            if (result.size > 1) AlarmScheduler.schedule(this, result[1])
+            else AlarmScheduler.cancel(this, result[0])
+        }
         renderPage()
     }
 
@@ -1061,14 +1051,16 @@ class MainActivity : AppCompatActivity() {
         val byQuad = tasks.groupBy { quadrantOf(it) }
 
         fun toggleDone(t: TaskItem) {
-            val updated = t.copy(
-                isDone = !t.isDone,
-                completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
-            )
-            repo.upsertTask(updated)
-            if (updated.isDone) AlarmScheduler.cancel(this, updated)
-            else AlarmScheduler.schedule(this, updated)
-            toastInfo(if (updated.isDone) "[x] ${t.title} selesai" else "[ ] ${t.title} aktif lagi")
+            if (t.isDone) {
+                val updated = t.copy(isDone = false, completedAtMillis = 0L)
+                repo.upsertTask(updated); AlarmScheduler.schedule(this, updated)
+            } else {
+                val result = t.completeOccurrence()
+                result.forEach { repo.upsertTask(it) }
+                if (result.size > 1) AlarmScheduler.schedule(this, result[1])
+                else AlarmScheduler.cancel(this, result[0])
+            }
+            toastInfo(if (!t.isDone) "[x] ${t.title} selesai" else "[ ] ${t.title} aktif lagi")
             renderPage()
         }
 
@@ -1276,13 +1268,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleCalTask(t: TaskItem) {
-        val updated = t.copy(
-            isDone = !t.isDone,
-            completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
-        )
-        repo.upsertTask(updated)
-        if (updated.isDone) AlarmScheduler.cancel(this, updated) else AlarmScheduler.schedule(this, updated)
-        toastInfo(if (updated.isDone) "[x] ${t.title} selesai" else "[ ] ${t.title} aktif lagi")
+        if (t.isDone) {
+            val updated = t.copy(isDone = false, completedAtMillis = 0L)
+            repo.upsertTask(updated); AlarmScheduler.schedule(this, updated)
+        } else {
+            val result = t.completeOccurrence()
+            result.forEach { repo.upsertTask(it) }
+            if (result.size > 1) AlarmScheduler.schedule(this, result[1])
+            else AlarmScheduler.cancel(this, result[0])
+        }
+        toastInfo(if (!t.isDone) "[x] ${t.title} selesai" else "[ ] ${t.title} aktif lagi")
         renderPage()
     }
 

@@ -305,9 +305,10 @@ class AlarmActivity : AppCompatActivity() {
             ).apply { setMargins(0, dp(12), 0, dp(8)) }
             setOnClickListener {
                 if (task != null) {
-                    val doneTask = task.copy(isDone = true, completedAtMillis = System.currentTimeMillis())
-                    repo.upsertTask(doneTask)
-                    AlarmScheduler.cancel(this@AlarmActivity, doneTask)
+                    val result = task.completeOccurrence()
+                    result.forEach { repo.upsertTask(it) }
+                    if (result.size > 1) AlarmScheduler.schedule(this@AlarmActivity, result[1])
+                    else AlarmScheduler.cancel(this@AlarmActivity, result[0])
                 } else if (isTest) {
                     // Test menimpa next_alarm: pasang lagi alarm task asli.
                     AlarmScheduler.rescheduleNearest(this@AlarmActivity)
@@ -349,14 +350,7 @@ class AlarmActivity : AppCompatActivity() {
         recreate()
     }
 
-    private fun repeatLabel(item: TaskItem): String {
-        val unit = when (item.repeatUnit) {
-            RepeatUnit.DAY -> "hari"; RepeatUnit.WEEK -> "minggu"
-            RepeatUnit.MONTH -> "bulan"; RepeatUnit.YEAR -> "tahun"; RepeatUnit.NONE -> ""
-        }
-        val days = item.repeatDays.sorted().joinToString(",") { dayName(it) }
-        return "tiap ${item.repeatInterval} $unit" + if (days.isNotEmpty()) " · $days" else ""
-    }
+    private fun repeatLabel(item: TaskItem): String = item.repeatLabel()
 
     private fun dayName(calDay: Int): String = when (calDay) {
         Calendar.MONDAY -> "Sen"; Calendar.TUESDAY -> "Sel"

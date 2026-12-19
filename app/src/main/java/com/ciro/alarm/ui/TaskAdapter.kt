@@ -633,7 +633,7 @@ class TaskAdapter(
         h.prioTv.visibility = if (item.priority > 0) View.VISIBLE else View.GONE
         h.prioTv.text = if (item.priority == 1) "!≪" else "!≫"
         TerminalTheme.styleText(h.prioTv, if (item.priority >= 3) palette.danger else palette.fgMuted, 11.5f, true)
-        h.recurTv.visibility = if (item.repeatUnit != RepeatUnit.NONE) View.VISIBLE else View.GONE
+        h.recurTv.visibility = if (item.repeatUnit != RepeatUnit.NONE || item.repeatBasis == com.ciro.alarm.data.RepeatBasis.SELECTED_DATE) View.VISIBLE else View.GONE
         h.recurTv.text = "↻ loop"
         TerminalTheme.styleText(h.recurTv, palette.fgMuted, 10.5f, false)
         h.editTv.text = "edit ›"
@@ -711,7 +711,7 @@ class TaskAdapter(
         TerminalTheme.styleText(h.meta2Tv, palette.fgMuted, 10.5f, false)
 
         // Baris 3: jenis ulangi saja.
-        if (item.repeatUnit != RepeatUnit.NONE) {
+        if (item.repeatUnit != RepeatUnit.NONE || item.repeatBasis == com.ciro.alarm.data.RepeatBasis.SELECTED_DATE) {
             h.repeatTv.text = "↻ ${repeatLabel(item)}"
             h.repeatTv.visibility = View.VISIBLE
             TerminalTheme.styleText(h.repeatTv, palette.accent, 10.5f, true)
@@ -819,14 +819,7 @@ class TaskAdapter(
         if (isNearest) startNearestAnimation(h, item)
     }
 
-    private fun repeatLabel(item: TaskItem): String {
-        val unit = when (item.repeatUnit) {
-            RepeatUnit.DAY -> "hari"; RepeatUnit.WEEK -> "minggu"
-            RepeatUnit.MONTH -> "bulan"; RepeatUnit.YEAR -> "tahun"; RepeatUnit.NONE -> ""
-        }
-        val days = item.repeatDays.sorted().joinToString(",") { dayName(it) }
-        return "tiap ${item.repeatInterval} $unit" + if (days.isNotEmpty()) " · $days" else ""
-    }
+    private fun repeatLabel(item: TaskItem): String = item.repeatLabel()
 
     private fun dayName(calDay: Int): String = when (calDay) {
         java.util.Calendar.MONDAY -> "Sen"; java.util.Calendar.TUESDAY -> "Sel"

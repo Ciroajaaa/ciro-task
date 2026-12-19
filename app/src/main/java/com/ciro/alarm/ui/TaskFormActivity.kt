@@ -103,6 +103,17 @@ class TaskFormActivity : AppCompatActivity() {
     private var repeatBasis = RepeatBasis.DUE_DATE
     private var repeatInterval = 1
     private val repeatDays = mutableSetOf<Int>()
+    private var repeatSkipWeekend = false
+    private var repeatMonthMode = "DATE"
+    private var repeatMonthDay = 0
+    private var repeatWeekOrdinal = 1
+    private var repeatWeekDay = Calendar.MONDAY
+    private var repeatWorkdayLast = false
+    private var repeatYearMonth = -1
+    private var repeatYearMode = "DATE"
+    private val repeatSelectedDates = mutableSetOf<Long>()
+    private var selCalYear = 2026
+    private var selCalMonth = 11
     private val subtasks = mutableListOf<SubTask>()
     private var priority = 0
     private var pinnedOn = false
@@ -236,6 +247,15 @@ class TaskFormActivity : AppCompatActivity() {
             repeatBasis = it.repeatBasis
             repeatInterval = it.repeatInterval
             repeatDays.addAll(it.repeatDays)
+            repeatSkipWeekend = it.repeatSkipWeekend
+            repeatMonthMode = it.repeatMonthMode
+            repeatMonthDay = it.repeatMonthDay
+            repeatWeekOrdinal = it.repeatWeekOrdinal
+            repeatWeekDay = it.repeatWeekDay
+            repeatWorkdayLast = it.repeatWorkdayLast
+            repeatYearMonth = it.repeatYearMonth
+            repeatYearMode = it.repeatYearMode
+            repeatSelectedDates.addAll(it.repeatSelectedDates)
             subtasks.addAll(it.subtasks)
             priority = it.priority
             pinnedOn = it.pinned
@@ -257,6 +277,9 @@ class TaskFormActivity : AppCompatActivity() {
             repeatUnit == RepeatUnit.DAY && repeatDays.containsAll(
                 listOf(Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY, Calendar.FRIDAY)
             ) && repeatInterval == 1 -> "kerja"
+            repeatBasis != RepeatBasis.DUE_DATE || repeatSkipWeekend ||
+                repeatMonthMode != "DATE" || repeatMonthDay != 0 || repeatYearMode != "DATE" ||
+                repeatYearMonth >= 0 || repeatSelectedDates.isNotEmpty() -> "kustom"
             repeatInterval != 1 || repeatDays.isNotEmpty() -> "kustom"
             repeatUnit == RepeatUnit.DAY -> "harian"
             repeatUnit == RepeatUnit.WEEK -> "mingguan"
@@ -266,6 +289,7 @@ class TaskFormActivity : AppCompatActivity() {
         Calendar.getInstance().apply {
             timeInMillis = selectedDateMillis
             calYear = get(Calendar.YEAR); calMonth = get(Calendar.MONTH)
+            selCalYear = calYear; selCalMonth = calMonth
         }
 
         val scroll = ScrollView(this).apply { setBackgroundColor(palette.bg) }
@@ -742,14 +766,16 @@ class TaskFormActivity : AppCompatActivity() {
         val basisFlow = FlowLayout(this)
         val basisChips = mutableListOf<Pair<RepeatBasis, TextView>>()
         listOf(
-            RepeatBasis.DUE_DATE to "Berdasarkan Tanggal Jatuh Tempo",
-            RepeatBasis.COMPLETION_DATE to "Berdasarkan Tanggal Selesai",
-            RepeatBasis.SELECTED_DATE to "Menurut tanggal yang dipilih"
+            RepeatBasis.DUE_DATE to "Berdasarkan tanggal jatuh tempo",
+            RepeatBasis.COMPLETION_DATE to "Berdasarkan tanggal selesai",
+            RepeatBasis.SELECTED_DATE to "Berdasarkan tanggal tertentu"
         ).forEach { (v, lbl) ->
             val c = chip(lbl); basisChips.add(v to c); basisFlow.addView(c)
         }
         customPanel.addView(basisFlow)
-        customPanel.addView(subLabel("Frekuensi"))
+        customPanel.addView(hint("jatuh tempo: jadwal tetap dari aturan · selesai: berikutnya dibuat setelah dicentang · tertentu: bebas pilih tanggal"))
+        val freqLabel = subLabel("Frekuensi")
+        customPanel.addView(freqLabel)
         val intervalRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -774,7 +800,40 @@ class TaskFormActivity : AppCompatActivity() {
         }
         intervalRow.addView(unitFlow)
         customPanel.addView(intervalRow)
-        customPanel.addView(subLabel("Hari dalam minggu"))
+
+        val repSummary = TextView(this).apply {
+            setPadding(0, dp(8), 0, 0)
+            TerminalTheme.styleText(this, palette.accent, 10.5f, true)
+        }
+        fun refreshRepSummary() {
+            val probe = (editingTask ?: TaskItem(title = "x")).copy(
+                dateMillis = if (selectedDateMillis > 0) selectedDateMillis else System.currentTimeMillis(),
+                repeatUnit = repeatUnit, repeatInterval = repeatInterval, repeatBasis = repeatBasis,
+                repeatDays = repeatDays.toList(), repeatSkipWeekend = repeatSkipWeekend,
+                repeatMonthMode = repeatMonthMode, repeatMonthDay = repeatMonthDay,
+                repeatWeekOrdinal = repeatWeekOrdinal, repeatWeekDay = repeatWeekDay,
+                repeatWorkdayLast = repeatWorkdayLast, repeatYearMonth = repeatYearMonth,
+                repeatYearMode = repeatYearMode,
+                repeatSelectedDates = repeatSelectedDates.sorted()
+            )
+            val fmt = java.text.SimpleDateFormat("EEE, d MMM yyyy", Locale("id", "ID"))
+            var cur = probe; val preview = mutableListOf<String>()
+            repeat(3) {
+                val nx = cur.nextRepeatMillis() ?: return@repeat
+                preview.add(fmt.format(java.util.Date(nx)))
+                cur = cur.copy(dateMillis = nx)
+            }
+            repSummary.text = "> " + probe.repeatLabel() +
+                if (preview.isNotEmpty()) "\n  berikutnya: " + preview.joinToString(" → ") else ""
+        }
+        // Lewati Akhir Pekan (hari/bulan tanggal/selesai)
+        val skipBox = toggleBox("Lewati Akhir Pekan", "jatuh Sab/Min digeser ke Senin",
+            { repeatSkipWeekend }, { repeatSkipWeekend = it; refreshRepSummary() })
+        customPanel.addView(skipBox)
+
+        // Hari dalam minggu (setiap x minggu)
+        val dayLabel = subLabel("Hari dalam minggu")
+        customPanel.addView(dayLabel)
         val dayFlow = FlowLayout(this)
         val dayChips = mutableListOf<Pair<Int, TextView>>()
         listOf(
@@ -785,46 +844,258 @@ class TaskFormActivity : AppCompatActivity() {
             val c = chip(lbl); dayChips.add(v to c); dayFlow.addView(c)
         }
         customPanel.addView(dayFlow)
-        val repSummary = TextView(this).apply {
-            setPadding(0, dp(8), 0, 0)
-            TerminalTheme.styleText(this, palette.accent, 10.5f, true)
+
+        // Panel bulanan: Berdasarkan tanggal / minggu / hari kerja
+        val monthPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        monthPanel.addView(subLabel("Mode bulanan"))
+        val monthModeFlow = FlowLayout(this)
+        val monthModeChips = mutableListOf<Pair<String, TextView>>()
+        listOf("DATE" to "Berdasarkan tanggal", "WEEK" to "Berdasarkan minggu",
+            "WORKDAY" to "Berdasarkan hari kerja").forEach { (v, lbl) ->
+            val c = chip(lbl); monthModeChips.add(v to c); monthModeFlow.addView(c)
         }
+        monthPanel.addView(monthModeFlow)
+        val monthDateFlow = FlowLayout(this)
+        val monthDateChips = mutableListOf<Pair<Int, TextView>>()
+        (1..31).forEach { d ->
+            val c = chip(d.toString()); monthDateChips.add(d to c); monthDateFlow.addView(c)
+        }
+        val lastDayChip = chip("Hari Terakhir")
+        monthDateChips.add(-1 to lastDayChip); monthDateFlow.addView(lastDayChip)
+        monthPanel.addView(monthDateFlow)
+        val ordinalFlow = FlowLayout(this)
+        val ordinalChips = mutableListOf<Pair<Int, TextView>>()
+        listOf(1 to "Pertama", 2 to "Kedua", 3 to "Ketiga", 4 to "Keempat", 5 to "Kelima")
+            .forEach { (v, lbl) -> val c = chip(lbl); ordinalChips.add(v to c); ordinalFlow.addView(c) }
+        monthPanel.addView(ordinalFlow)
+        val weekDayFlow = FlowLayout(this)
+        val weekDayChips = mutableListOf<Pair<Int, TextView>>()
+        listOf(Calendar.MONDAY to "Senin", Calendar.TUESDAY to "Selasa", Calendar.WEDNESDAY to "Rabu",
+            Calendar.THURSDAY to "Kamis", Calendar.FRIDAY to "Jumat", Calendar.SATURDAY to "Sabtu",
+            Calendar.SUNDAY to "Minggu").forEach { (v, lbl) ->
+            val c = chip(lbl); weekDayChips.add(v to c); weekDayFlow.addView(c)
+        }
+        monthPanel.addView(weekDayFlow)
+        val workdayFlow = FlowLayout(this)
+        val workdayChips = mutableListOf<Pair<Boolean, TextView>>()
+        listOf(false to "Hari kerja pertama", true to "Hari kerja terakhir").forEach { (v, lbl) ->
+            val c = chip(lbl); workdayChips.add(v to c); workdayFlow.addView(c)
+        }
+        monthPanel.addView(workdayFlow)
+        customPanel.addView(monthPanel)
+
+        // Panel tahunan: bulan + berdasarkan tanggal/minggu
+        val yearPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        yearPanel.addView(subLabel("Mode tahunan"))
+        val yearModeFlow = FlowLayout(this)
+        val yearModeChips = mutableListOf<Pair<String, TextView>>()
+        listOf("DATE" to "Berdasarkan tanggal", "WEEK" to "Berdasarkan minggu").forEach { (v, lbl) ->
+            val c = chip(lbl); yearModeChips.add(v to c); yearModeFlow.addView(c)
+        }
+        yearPanel.addView(yearModeFlow)
+        val yearMonthFlow = FlowLayout(this)
+        val yearMonthChips = mutableListOf<Pair<Int, TextView>>()
+        listOf("Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des")
+            .forEachIndexed { i, lbl ->
+                val c = chip(lbl); yearMonthChips.add(i to c); yearMonthFlow.addView(c)
+            }
+        yearPanel.addView(yearMonthFlow)
+        val yearDateFlow = FlowLayout(this)
+        val yearDateChips = mutableListOf<Pair<Int, TextView>>()
+        (1..31).forEach { d ->
+            val c = chip(d.toString()); yearDateChips.add(d to c); yearDateFlow.addView(c)
+        }
+        yearPanel.addView(yearDateFlow)
+        val yearOrdinalFlow = FlowLayout(this)
+        val yearOrdinalChips = mutableListOf<Pair<Int, TextView>>()
+        listOf(1 to "Pertama", 2 to "Kedua", 3 to "Ketiga", 4 to "Keempat", 5 to "Kelima")
+            .forEach { (v, lbl) -> val c = chip(lbl); yearOrdinalChips.add(v to c); yearOrdinalFlow.addView(c) }
+        yearPanel.addView(yearOrdinalFlow)
+        val yearWeekDayFlow = FlowLayout(this)
+        val yearWeekDayChips = mutableListOf<Pair<Int, TextView>>()
+        listOf(Calendar.MONDAY to "Senin", Calendar.TUESDAY to "Selasa", Calendar.WEDNESDAY to "Rabu",
+            Calendar.THURSDAY to "Kamis", Calendar.FRIDAY to "Jumat", Calendar.SATURDAY to "Sabtu",
+            Calendar.SUNDAY to "Minggu").forEach { (v, lbl) ->
+            val c = chip(lbl); yearWeekDayChips.add(v to c); yearWeekDayFlow.addView(c)
+        }
+        yearPanel.addView(yearWeekDayFlow)
+        customPanel.addView(yearPanel)
+
+        // Panel tanggal tertentu: kalender multi-pilih
+        val selectedPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val selHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        val selMonthTv = TextView(this).apply { TerminalTheme.styleText(this, palette.fg, 12f, true) }
+        selHead.addView(selMonthTv.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val selPrev = chip("<"); val selNext = chip(">")
+        selHead.addView(selPrev); selHead.addView(selNext)
+        selectedPanel.addView(selHead)
+        val selGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        selectedPanel.addView(selGrid)
+        val selCountTv = TextView(this).apply {
+            setPadding(0, dp(6), 0, 0); TerminalTheme.styleText(this, palette.fgMuted, 11f)
+        }
+        selectedPanel.addView(selCountTv)
+        customPanel.addView(selectedPanel)
+
         customPanel.addView(repSummary)
         jadwalBox.addView(customPanel)
 
-        fun refreshUnit() = unitChips.forEach { (u, c) -> styleChip(c, u == repeatUnit, 10f) }
+        fun refreshSelGrid() {
+            val names = listOf("Januari","Februari","Maret","April","Mei","Juni","Juli",
+                "Agustus","September","Oktober","November","Desember")
+            selMonthTv.text = "${names[selCalMonth]} $selCalYear"
+            selGrid.removeAllViews()
+            val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            listOf("Sen","Sel","Rab","Kam","Jum","Sab","Min").forEach { d ->
+                head.addView(TextView(this).apply {
+                    text = d; gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    TerminalTheme.styleText(this, palette.amber, 10f, true)
+                })
+            }
+            selGrid.addView(head)
+            val first = Calendar.getInstance().apply {
+                set(selCalYear, selCalMonth, 1, 0, 0, 0); set(Calendar.MILLISECOND, 0)
+            }
+            val lead = (first.get(Calendar.DAY_OF_WEEK) + 5) % 7
+            val maxDay = first.getActualMaximum(Calendar.DAY_OF_MONTH)
+            val today = dayStart(System.currentTimeMillis())
+            var day = 1
+            while (day <= maxDay) {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                for (col in 0..6) {
+                    if ((day == 1 && col < lead) || day > maxDay) {
+                        row.addView(TextView(this).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
+                        })
+                    } else {
+                        val d = day
+                        val ms = Calendar.getInstance().apply {
+                            set(selCalYear, selCalMonth, d, 0, 0, 0); set(Calendar.MILLISECOND, 0)
+                        }.timeInMillis
+                        val past = ms < today
+                        val cell = TextView(this).apply {
+                            text = d.toString(); gravity = Gravity.CENTER
+                            layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
+                                .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+                            isClickable = !past
+                            val active = ms in repeatSelectedDates
+                            TerminalTheme.styleText(this,
+                                if (past) palette.fgMuted else if (active) palette.onAccent else palette.fg,
+                                11f, active)
+                            TerminalTheme.applySharpBorder(this,
+                                if (active) palette.accent else palette.surface,
+                                if (active) palette.accent else palette.border)
+                            if (!past) setOnClickListener {
+                                if (ms in repeatSelectedDates) repeatSelectedDates.remove(ms)
+                                else repeatSelectedDates.add(ms)
+                                refreshSelGrid(); refreshRepSummary()
+                            }
+                        }
+                        row.addView(cell); day++
+                    }
+                }
+                selGrid.addView(row)
+            }
+            selCountTv.text = "${repeatSelectedDates.size} telah dipilih"
+        }
+        selPrev.setOnClickListener {
+            selCalMonth--; if (selCalMonth < 0) { selCalMonth = 11; selCalYear-- }
+            refreshSelGrid()
+        }
+        selNext.setOnClickListener {
+            selCalMonth++; if (selCalMonth > 11) { selCalMonth = 0; selCalYear++ }
+            refreshSelGrid()
+        }
+
+        fun refreshUnit() = unitChips.forEach { (u, c) ->
+            styleChip(c, u == repeatUnit, 10f)
+            c.visibility = if (repeatBasis == RepeatBasis.COMPLETION_DATE && u == RepeatUnit.YEAR)
+                View.GONE else View.VISIBLE
+        }
         fun refreshBasis() = basisChips.forEach { (v, c) -> styleChip(c, v == repeatBasis, 10f) }
         fun refreshDays() = dayChips.forEach { (v, c) -> styleChip(c, v in repeatDays) }
-        fun refreshRepSummary() {
-            val unitName = when (repeatUnit) {
-                RepeatUnit.DAY -> "hari"; RepeatUnit.WEEK -> "minggu"
-                RepeatUnit.MONTH -> "bulan"; RepeatUnit.YEAR -> "tahun"; else -> ""
-            }
-            val order = listOf(Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY,
-                Calendar.THURSDAY, Calendar.FRIDAY, Calendar.SATURDAY, Calendar.SUNDAY)
-            val names = mapOf(Calendar.MONDAY to "Sen", Calendar.TUESDAY to "Sel", Calendar.WEDNESDAY to "Rab",
-                Calendar.THURSDAY to "Kam", Calendar.FRIDAY to "Jum", Calendar.SATURDAY to "Sab", Calendar.SUNDAY to "Min")
-            val dayPart = if (repeatUnit == RepeatUnit.WEEK && repeatDays.isNotEmpty())
-                " pada " + order.filter { it in repeatDays }.joinToString(", ") { names.getValue(it) } else ""
-            repSummary.text = "Setiap $repeatInterval $unitName$dayPart"
+        fun refreshCustomVisibility() {
+            val due = repeatBasis == RepeatBasis.DUE_DATE
+            val completion = repeatBasis == RepeatBasis.COMPLETION_DATE
+            val selected = repeatBasis == RepeatBasis.SELECTED_DATE
+            freqLabel.visibility = if (selected) View.GONE else View.VISIBLE
+            intervalRow.visibility = if (selected) View.GONE else View.VISIBLE
+            dayLabel.visibility = if (due && repeatUnit == RepeatUnit.WEEK) View.VISIBLE else View.GONE
+            dayFlow.visibility = dayLabel.visibility
+            monthPanel.visibility = if (due && repeatUnit == RepeatUnit.MONTH) View.VISIBLE else View.GONE
+            monthDateFlow.visibility = if (repeatMonthMode == "DATE") View.VISIBLE else View.GONE
+            ordinalFlow.visibility = if (repeatMonthMode == "WEEK") View.VISIBLE else View.GONE
+            weekDayFlow.visibility = ordinalFlow.visibility
+            workdayFlow.visibility = if (repeatMonthMode == "WORKDAY") View.VISIBLE else View.GONE
+            yearPanel.visibility = if (due && repeatUnit == RepeatUnit.YEAR) View.VISIBLE else View.GONE
+            yearDateFlow.visibility = if (repeatYearMode == "DATE") View.VISIBLE else View.GONE
+            yearOrdinalFlow.visibility = if (repeatYearMode == "WEEK") View.VISIBLE else View.GONE
+            yearWeekDayFlow.visibility = yearOrdinalFlow.visibility
+            selectedPanel.visibility = if (selected) View.VISIBLE else View.GONE
+            skipBox.visibility = if ((due && (repeatUnit == RepeatUnit.DAY ||
+                    (repeatUnit == RepeatUnit.MONTH && repeatMonthMode == "DATE"))) || completion)
+                View.VISIBLE else View.GONE
+            monthModeChips.forEach { (v, c) -> styleChip(c, v == repeatMonthMode, 10f) }
+            monthDateChips.forEach { (v, c) -> styleChip(c, v == repeatMonthDay, 10f) }
+            ordinalChips.forEach { (v, c) -> styleChip(c, v == repeatWeekOrdinal, 10f) }
+            weekDayChips.forEach { (v, c) -> styleChip(c, v == repeatWeekDay, 10f) }
+            workdayChips.forEach { (v, c) -> styleChip(c, v == repeatWorkdayLast, 10f) }
+            yearModeChips.forEach { (v, c) -> styleChip(c, v == repeatYearMode, 10f) }
+            yearMonthChips.forEach { (v, c) -> styleChip(c, v == repeatYearMonth, 10f) }
+            yearDateChips.forEach { (v, c) -> styleChip(c, v == repeatMonthDay, 10f) }
+            yearOrdinalChips.forEach { (v, c) -> styleChip(c, v == repeatWeekOrdinal, 10f) }
+            yearWeekDayChips.forEach { (v, c) -> styleChip(c, v == repeatWeekDay, 10f) }
+            if (selected) refreshSelGrid()
+            refreshRepSummary()
         }
         fun refreshRep() {
             repChips.forEach { (mode, c) -> styleChip(c, mode == repeatMode) }
             customPanel.visibility = if (repeatMode == "kustom") View.VISIBLE else View.GONE
-            refreshRepSummary()
+            refreshCustomVisibility()
         }
-        basisChips.forEach { (v, c) -> c.setOnClickListener { repeatBasis = v; refreshBasis() } }
-        unitChips.forEach { (u, c) -> c.setOnClickListener { repeatUnit = u; refreshUnit(); refreshRepSummary() } }
+        basisChips.forEach { (v, c) -> c.setOnClickListener {
+            repeatBasis = v
+            if (v == RepeatBasis.COMPLETION_DATE && repeatUnit == RepeatUnit.YEAR) repeatUnit = RepeatUnit.MONTH
+            if (v == RepeatBasis.SELECTED_DATE && repeatSelectedDates.isEmpty())
+                repeatSelectedDates.add(dayStart(selectedDateMillis))
+            refreshBasis(); refreshUnit(); refreshCustomVisibility()
+        } }
+        unitChips.forEach { (u, c) -> c.setOnClickListener {
+            repeatUnit = u
+            val cal = Calendar.getInstance().apply { timeInMillis = selectedDateMillis }
+            if (u == RepeatUnit.WEEK && repeatDays.isEmpty()) repeatDays.add(cal.get(Calendar.DAY_OF_WEEK))
+            if (u == RepeatUnit.MONTH && repeatMonthDay == 0) repeatMonthDay = cal.get(Calendar.DAY_OF_MONTH)
+            if (u == RepeatUnit.YEAR) {
+                if (repeatYearMonth < 0) repeatYearMonth = cal.get(Calendar.MONTH)
+                if (repeatMonthDay == 0) repeatMonthDay = cal.get(Calendar.DAY_OF_MONTH)
+            }
+            refreshUnit(); refreshDays(); refreshCustomVisibility()
+        } }
         dayChips.forEach { (v, c) ->
             c.setOnClickListener {
-                if (v in repeatDays) repeatDays.remove(v) else repeatDays.add(v)
+                if (v in repeatDays) { if (repeatDays.size > 1) repeatDays.remove(v) } else repeatDays.add(v)
                 refreshDays(); refreshRepSummary()
             }
         }
+        monthModeChips.forEach { (v, c) -> c.setOnClickListener { repeatMonthMode = v; refreshCustomVisibility() } }
+        monthDateChips.forEach { (v, c) -> c.setOnClickListener { repeatMonthDay = v; refreshCustomVisibility() } }
+        ordinalChips.forEach { (v, c) -> c.setOnClickListener { repeatWeekOrdinal = v; refreshCustomVisibility() } }
+        weekDayChips.forEach { (v, c) -> c.setOnClickListener { repeatWeekDay = v; refreshCustomVisibility() } }
+        workdayChips.forEach { (v, c) -> c.setOnClickListener { repeatWorkdayLast = v; refreshCustomVisibility() } }
+        yearModeChips.forEach { (v, c) -> c.setOnClickListener { repeatYearMode = v; refreshCustomVisibility() } }
+        yearMonthChips.forEach { (v, c) -> c.setOnClickListener { repeatYearMonth = v; refreshCustomVisibility() } }
+        yearDateChips.forEach { (v, c) -> c.setOnClickListener { repeatMonthDay = v; refreshCustomVisibility() } }
+        yearOrdinalChips.forEach { (v, c) -> c.setOnClickListener { repeatWeekOrdinal = v; refreshCustomVisibility() } }
+        yearWeekDayChips.forEach { (v, c) -> c.setOnClickListener { repeatWeekDay = v; refreshCustomVisibility() } }
         etInterval.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
-                repeatInterval = s?.toString()?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                repeatInterval = (s?.toString()?.toIntOrNull() ?: 1).coerceIn(1, 365)
                 refreshRepSummary()
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
@@ -833,13 +1104,13 @@ class TaskFormActivity : AppCompatActivity() {
             c.setOnClickListener {
                 repeatMode = mode
                 when (mode) {
-                    "tidak" -> repeatUnit = RepeatUnit.NONE
-                    "harian" -> { repeatUnit = RepeatUnit.DAY; repeatInterval = 1; repeatDays.clear() }
-                    "mingguan" -> { repeatUnit = RepeatUnit.WEEK; repeatInterval = 1 }
-                    "bulanan" -> { repeatUnit = RepeatUnit.MONTH; repeatInterval = 1 }
-                    "tahunan" -> { repeatUnit = RepeatUnit.YEAR; repeatInterval = 1 }
+                    "tidak" -> { repeatUnit = RepeatUnit.NONE; repeatBasis = RepeatBasis.DUE_DATE }
+                    "harian" -> { repeatUnit = RepeatUnit.DAY; repeatInterval = 1; repeatDays.clear(); repeatBasis = RepeatBasis.DUE_DATE; repeatSkipWeekend = false }
+                    "mingguan" -> { repeatUnit = RepeatUnit.WEEK; repeatInterval = 1; repeatDays.clear(); repeatBasis = RepeatBasis.DUE_DATE }
+                    "bulanan" -> { repeatUnit = RepeatUnit.MONTH; repeatInterval = 1; repeatDays.clear(); repeatBasis = RepeatBasis.DUE_DATE; repeatMonthMode = "DATE"; repeatMonthDay = 0 }
+                    "tahunan" -> { repeatUnit = RepeatUnit.YEAR; repeatInterval = 1; repeatDays.clear(); repeatBasis = RepeatBasis.DUE_DATE; repeatYearMode = "DATE"; repeatYearMonth = -1; repeatMonthDay = 0 }
                     "kerja" -> {
-                        repeatUnit = RepeatUnit.DAY; repeatInterval = 1
+                        repeatUnit = RepeatUnit.DAY; repeatInterval = 1; repeatBasis = RepeatBasis.DUE_DATE
                         repeatDays.clear()
                         repeatDays.addAll(listOf(Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY,
                             Calendar.THURSDAY, Calendar.FRIDAY))
@@ -848,6 +1119,9 @@ class TaskFormActivity : AppCompatActivity() {
                 }
                 etInterval.setText(repeatInterval.toString())
                 refreshUnit(); refreshBasis(); refreshDays(); refreshRep()
+            }
+        }
+        refreshUnit(); refreshBasis(); refreshDays(); refreshRep()
             }
         }
         refreshUnit(); refreshBasis(); refreshDays(); refreshRep()
@@ -994,7 +1268,27 @@ class TaskFormActivity : AppCompatActivity() {
                 // simpan dulu, kalau tidak subtask terakhir hilang saat save.
                 if (subEditorOpen) commitOpenSub?.invoke()
                 if (repeatMode == "kustom") {
-                    repeatInterval = etInterval.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
+                    repeatInterval = (etInterval.text.toString().toIntOrNull() ?: 1).coerceIn(1, 365)
+                    when (repeatBasis) {
+                        RepeatBasis.SELECTED_DATE -> {
+                            repeatUnit = RepeatUnit.DAY; repeatInterval = 1; repeatDays.clear()
+                            if (repeatSelectedDates.isEmpty())
+                                repeatSelectedDates.add(dayStart(selectedDateMillis))
+                        }
+                        RepeatBasis.COMPLETION_DATE -> {
+                            if (repeatUnit == RepeatUnit.YEAR || repeatUnit == RepeatUnit.NONE)
+                                repeatUnit = RepeatUnit.DAY
+                            repeatDays.clear()
+                        }
+                        RepeatBasis.DUE_DATE -> {
+                            if (repeatUnit == RepeatUnit.NONE) repeatUnit = RepeatUnit.WEEK
+                            if (repeatUnit != RepeatUnit.WEEK) repeatDays.clear()
+                            if (repeatUnit == RepeatUnit.WEEK && repeatDays.isEmpty())
+                                repeatDays.add(Calendar.getInstance().apply {
+                                    timeInMillis = selectedDateMillis
+                                }.get(Calendar.DAY_OF_WEEK))
+                        }
+                    }
                 }
                 if (remCustom) computeCustomRem()
                 val duration = when {
@@ -1006,7 +1300,12 @@ class TaskFormActivity : AppCompatActivity() {
                     title = title,
                     categoryCode = selectedCat,
                     tags = TaskItem.parseTags(etTags.text.toString()),
-                    dateMillis = if (noDate) 0L else selectedDateMillis,
+                    dateMillis = when {
+                        noDate -> 0L
+                        repeatMode == "kustom" && repeatBasis == RepeatBasis.SELECTED_DATE ->
+                            repeatSelectedDates.minOrNull() ?: dayStart(selectedDateMillis)
+                        else -> selectedDateMillis
+                    },
                     durationMinutes = duration,
                     timeHour = selectedHour,
                     timeMinute = selectedMinute,
@@ -1019,6 +1318,15 @@ class TaskFormActivity : AppCompatActivity() {
                     repeatInterval = repeatInterval,
                     repeatBasis = repeatBasis,
                     repeatDays = repeatDays.toList(),
+                    repeatSkipWeekend = repeatSkipWeekend,
+                    repeatMonthMode = repeatMonthMode,
+                    repeatMonthDay = repeatMonthDay,
+                    repeatWeekOrdinal = repeatWeekOrdinal,
+                    repeatWeekDay = repeatWeekDay,
+                    repeatWorkdayLast = repeatWorkdayLast,
+                    repeatYearMonth = repeatYearMonth,
+                    repeatYearMode = repeatYearMode,
+                    repeatSelectedDates = repeatSelectedDates.sorted(),
                     notes = etNotes.text.toString().trim(),
                     subtasks = subtasks.toList()
                 )
