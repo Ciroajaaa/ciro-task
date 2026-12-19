@@ -2,6 +2,7 @@ package com.ciro.alarm.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
 import java.util.UUID
 
 enum class TerminalThemeMode {
@@ -156,4 +157,120 @@ data class TaskItem(
             )
         }
     }
+}
+
+/**
+ * Hasil menyelesaikan satu kejadian task.
+ * [completed] = kejadian yang baru dicentang (masuk Selesai).
+ * [next] = kejadian berikutnya untuk task berulang, null kalau
+ * task tidak berulang (serinya memang tuntas).
+ */
+data class CompletionResult(val completed: TaskItem, val next: TaskItem?)
+
+/**
+ * Centang selesai ala TickTick. Task tidak berulang: tuntas seperti
+ * biasa. Task berulang: kejadian ini dicatat selesai sebagai salinan
+ * tersendiri (tanpa pengulangan, biar tidak jadi seri kedua kalau
+ * centangnya dilepas), lalu task aslinya TIDAK ditandai selesai —
+ * tanggalnya maju ke kejadian berikutnya (mis. Absen Pagi Sen..Jum
+ * dicentang Sabtu -> kejadian berikutnya Senin) dan tetap terbuka,
+ * jadi pratinjau Senin..Jumat tidak hilang. Kejadian yang terlewat
+ * beberapa hari dilompati sampai kejadian pertama setelah hari ini.
+ * Subtask kejadian berikutnya mulai dari belum dicentang lagi.
+ */
+fun TaskItem.completeOccurrence(nowMillis: Long): CompletionResult {
+    if (repeatUnit == RepeatUnit.NONE || dateMillis <= 0L) {
+        return CompletionResult(
+            copy(isDone = true, completedAtMillis = nowMillis, snoozeUntilMillis = 0L),
+            null
+        )
+    }
+    fun startOfDay(ms: Long): Long = Calendar.getInstance().apply {
+        timeInMillis = ms
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    // Aturan maju yang sama dengan pratinjau di MainActivity.
+    fun advanceDay(fromDay: Long): Long? {
+        val interval = repeatInterval.coerceAtLeast(1)
+        val cal = Calendar.getInstance().apply { timeInMillis = fromDay }
+        when (repeatUnit) {
+            RepeatUnit.NONE -> return null
+            RepeatUnit.DAY -> {
+                cal.add(Calendar.DAY_OF_YEAR, interval)
+                if (repeatDays.isNotEmpty()) {
+                    var guard = 0
+                    while (cal.get(Calendar.DAY_OF_WEEK) !in repeatDays && guard < 7) {
+                        cal.add(Calendar.DAY_OF_YEAR, 1)
+                        guard++
+                    }
+                }
+            }
+            RepeatUnit.WEEK -> {
+                if (repeatDays.isEmpty()) {
+                    cal.add(Calendar.WEEK_OF_YEAR, interval)
+                } else {
+                    fun offset(day: Int) = (day + 5) % 7 // Senin=0 .. Minggu=6
+                    val current = offset(cal.get(Calendar.DAY_OF_WEEK))
+                    val selected = repeatDays.map { offset(it) }.sorted()
+                    val laterThisWeek = selected.firstOrNull { it > current }
+                    if (laterThisWeek != null) {
+                        cal.add(Calendar.DAY_OF_YEAR, laterThisWeek - current)
+                    } else {
+                        cal.add(Calendar.DAY_OF_YEAR, interval * 7 - current + selected.first())
+                    }
+                }
+            }
+            RepeatUnit.MONTH -> cal.add(Calendar.MONTH, interval)
+            RepeatUnit.YEAR -> cal.add(Calendar.YEAR, interval)
+        }
+        return startOfDay(cal.timeInMillis)
+    }
+
+    val baseDay = if (repeatBasis == RepeatBasis.COMPLETION_DATE) {
+        startOfDay(nowMillis)
+    } else {
+        startOfDay(dateMillis)
+    }
+    var nextDay = advanceDay(baseDay)
+        ?: return CompletionResult(
+            copy(isDone = true, completedAtMillis = nowMillis, snoozeUntilMillis = 0L),
+            null
+        )
+    val today = startOfDay(nowMillis)
+    var guard = 0
+    while (nextDay <= today && guard < 1000) {
+        nextDay = advanceDay(nextDay) ?: break
+        guard++
+    }
+    val nextMillis = Calendar.getInstance().apply {
+        timeInMillis = nextDay
+        if (timeHour >= 0) {
+            set(Calendar.HOUR_OF_DAY, timeHour)
+            set(Calendar.MINUTE, timeMinute.coerceAtLeast(0))
+        } else {
+            val orig = Calendar.getInstance().apply { timeInMillis = dateMillis }
+            set(Calendar.HOUR_OF_DAY, orig.get(Calendar.HOUR_OF_DAY))
+            set(Calendar.MINUTE, orig.get(Calendar.MINUTE))
+        }
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val completed = copy(
+        id = UUID.randomUUID().toString(),
+        repeatUnit = RepeatUnit.NONE,
+        repeatDays = emptyList(),
+        pinned = false,
+        isDone = true,
+        completedAtMillis = nowMillis,
+        snoozeUntilMillis = 0L
+    )
+    val next = copy(
+        dateMillis = nextMillis,
+        subtasks = subtasks.map { it.copy(isDone = false) },
+        isDone = false,
+        completedAtMillis = 0L,
+        snoozeUntilMillis = 0L
+    )
+    return CompletionResult(completed, next)
 }

@@ -23,6 +23,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.ciro.alarm.data.RepeatUnit
 import com.ciro.alarm.data.TaskItem
+import com.ciro.alarm.data.completeOccurrence
 import com.ciro.alarm.data.TaskRepository
 import com.ciro.alarm.data.TerminalThemeMode
 import com.ciro.alarm.ui.TerminalTheme
@@ -305,9 +306,14 @@ class AlarmActivity : AppCompatActivity() {
             ).apply { setMargins(0, dp(12), 0, dp(8)) }
             setOnClickListener {
                 if (task != null) {
-                    val doneTask = task.copy(isDone = true, completedAtMillis = System.currentTimeMillis())
-                    repo.upsertTask(doneTask)
-                    AlarmScheduler.cancel(this@AlarmActivity, doneTask)
+                    // Berulang: maju ke kejadian berikutnya, alarm
+                    // dihitung ulang untuk kejadian itu (bukan cancel).
+                    val result = task.completeOccurrence(System.currentTimeMillis())
+                    result.next?.let { repo.upsertTask(it) }
+                    repo.upsertTask(result.completed)
+                    AlarmScheduler.schedule(
+                        this@AlarmActivity, result.next ?: result.completed
+                    )
                 } else if (isTest) {
                     // Test menimpa next_alarm: pasang lagi alarm task asli.
                     AlarmScheduler.rescheduleNearest(this@AlarmActivity)

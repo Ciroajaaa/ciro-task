@@ -56,6 +56,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.ciro.alarm.data.RepeatUnit
 import com.ciro.alarm.data.TaskItem
+import com.ciro.alarm.data.completeOccurrence
 import com.ciro.alarm.data.TaskRepository
 import com.ciro.alarm.data.TerminalThemeMode
 import com.ciro.alarm.data.deleteCategory
@@ -527,11 +528,7 @@ class MainActivity : AppCompatActivity() {
             rows = emptyList(), palette = palette,
             categoryName = { code -> repo.getCategories().find { it.code == code }?.name ?: code },
             onToggleDone = { t ->
-                val updated = t.copy(
-                    isDone = !t.isDone,
-                    completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
-                )
-                repo.upsertTask(updated); AlarmScheduler.schedule(this, updated)
+                applyToggleDone(t)
                 refreshTaskRows(); renderChips()
             },
             onToggleSubtask = { t, subId ->
@@ -543,8 +540,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this, TaskFormActivity::class.java).putExtra("task_id", t.id))
             },
             onSwipeComplete = { t ->
-                val doneTask = t.copy(isDone = true, completedAtMillis = System.currentTimeMillis())
-                repo.upsertTask(doneTask); AlarmScheduler.cancel(this, doneTask)
+                applyComplete(t)
                 refreshTaskRows(); renderChips()
                 Snackbar.make(root, "[x] ${t.title}", Snackbar.LENGTH_SHORT).show()
             },
@@ -1108,13 +1104,33 @@ class MainActivity : AppCompatActivity() {
         return card
     }
 
-    private fun toggleTaskDone(t: TaskItem) {
-        val updated = t.copy(
-            isDone = !t.isDone,
-            completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
-        )
+    /**
+     * Selesaikan satu kejadian: task berulang maju ke kejadian
+     * berikutnya (tidak hilang / tidak tuntas serinya), kejadian
+     * yang dicentang tercatat di Selesai. Alarm dihitung ulang
+     * untuk kejadian berikutnya — bukan cancel, karena id serinya
+     * sama dengan kejadian berikutnya itu.
+     */
+    private fun applyComplete(t: TaskItem): TaskItem {
+        val result = t.completeOccurrence(System.currentTimeMillis())
+        result.next?.let { repo.upsertTask(it) }
+        repo.upsertTask(result.completed)
+        val active = result.next ?: result.completed
+        AlarmScheduler.schedule(this, active)
+        return active
+    }
+
+    /** Centang [ ]/[x]: selesai = [applyComplete], lepas centang = aktif lagi. */
+    private fun applyToggleDone(t: TaskItem): TaskItem {
+        if (!t.isDone) return applyComplete(t)
+        val updated = t.copy(isDone = false, completedAtMillis = 0L)
         repo.upsertTask(updated)
         AlarmScheduler.schedule(this, updated)
+        return updated
+    }
+
+    private fun toggleTaskDone(t: TaskItem) {
+        applyToggleDone(t)
         renderPage()
     }
 
@@ -1176,14 +1192,8 @@ class MainActivity : AppCompatActivity() {
         val byQuad = tasks.groupBy { quadrantOf(it) }
 
         fun toggleDone(t: TaskItem) {
-            val updated = t.copy(
-                isDone = !t.isDone,
-                completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
-            )
-            repo.upsertTask(updated)
-            if (updated.isDone) AlarmScheduler.cancel(this, updated)
-            else AlarmScheduler.schedule(this, updated)
-            toastInfo(if (updated.isDone) "[x] ${t.title} selesai" else "[ ] ${t.title} aktif lagi")
+            applyToggleDone(t)
+            toastInfo(if (!t.isDone) "[x] ${t.title} selesai" else "[ ] ${t.title} aktif lagi")
             renderPage()
         }
 
@@ -1391,13 +1401,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleCalTask(t: TaskItem) {
-        val updated = t.copy(
-            isDone = !t.isDone,
-            completedAtMillis = if (!t.isDone) System.currentTimeMillis() else 0L
-        )
-        repo.upsertTask(updated)
-        if (updated.isDone) AlarmScheduler.cancel(this, updated) else AlarmScheduler.schedule(this, updated)
-        toastInfo(if (updated.isDone) "[x] ${t.title} selesai" else "[ ] ${t.title} aktif lagi")
+        applyToggleDone(t)
+        toastInfo(if (!t.isDone) "[x] ${t.title} selesai" else "[ ] ${t.title} aktif lagi")
         renderPage()
     }
 

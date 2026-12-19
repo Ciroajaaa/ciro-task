@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.ciro.alarm.data.TaskRepository
+import com.ciro.alarm.data.completeOccurrence
 
 /**
  * Aksi tombol notifikasi alarm (pengaturan Profil > NOTIF:
@@ -49,12 +50,12 @@ class NotifActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_SELESAI -> {
                 if (task != null) {
-                    val doneTask = task.copy(
-                        isDone = true,
-                        completedAtMillis = System.currentTimeMillis()
-                    )
-                    repo.upsertTask(doneTask)
-                    AlarmScheduler.cancel(context, doneTask)
+                    // Berulang: maju ke kejadian berikutnya, alarm
+                    // dihitung ulang untuk kejadian itu (bukan cancel).
+                    val result = task.completeOccurrence(System.currentTimeMillis())
+                    result.next?.let { repo.upsertTask(it) }
+                    repo.upsertTask(result.completed)
+                    AlarmScheduler.schedule(context, result.next ?: result.completed)
                 } else if (isTest) {
                     // Test menimpa next_alarm: pasang lagi alarm task asli.
                     AlarmScheduler.rescheduleNearest(context)
