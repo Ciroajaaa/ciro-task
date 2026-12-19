@@ -63,8 +63,11 @@ class AlarmService : Service() {
         val notifPopup = settings.getBoolean("notif_popup", true)
         val showDetail = (settings.getString("notif_detail", "show") ?: "show") == "show"
         val sticky = settings.getBoolean("notif_sticky", true)
-        val btn1 = settings.getString("notif_btn1", "Selesai") ?: "Selesai"
-        val btn2 = settings.getString("notif_btn2", "Tunda") ?: "Tunda"
+        // "Matikan" label lama, sekarang tampil sebagai Oke.
+        fun btnLabel(key: String, def: String): String =
+            (settings.getString(key, def) ?: def).let { if (it == "Matikan") "Oke" else it }
+        val btn1 = btnLabel("notif_btn1", "Selesai")
+        val btn2 = btnLabel("notif_btn2", "Tunda")
 
         val title = when {
             isTest -> "Test Alarm"

@@ -23,6 +23,11 @@ object AlarmScheduler {
     const val EXTRA_TEST = "is_test_alarm"
     const val TEST_TASK_ID = "__test_alarm__"
     const val PREF_NEXT_TASK_ID = "next_alarm_task_id"
+    // Bunyi kedua tepat waktu: hanya ada kalau pengingat SEBELUM
+    // (reminderMinutes > 0) dijawab OKE, bukan SELESAI. Isi set
+    // "taskId|dueMillis" biar beberapa task bisa antre sekaligus;
+    // tetap satu next_alarm 1001/1002 yang dipasang, yang terdekat.
+    const val PREF_SECOND_RINGS = "second_rings"
 
     /** Intent broadcast alarm yang membawa id task pemicunya. */
     fun receiverIntent(context: Context, taskId: String?): Intent =
@@ -41,6 +46,53 @@ object AlarmScheduler {
         cal.set(Calendar.SECOND, 0)
         cal.set(Calendar.MILLISECOND, 0)
         return cal.timeInMillis
+    }
+
+    private fun readSecondRings(context: Context): MutableMap<String, Long> {
+        val raw = context.getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
+            .getStringSet(PREF_SECOND_RINGS, emptySet()) ?: emptySet()
+        val out = mutableMapOf<String, Long>()
+        raw.forEach { e ->
+            val at = e.substringAfterLast('|', "").toLongOrNull()
+            val id = e.substringBeforeLast('|', "")
+            if (id.isNotEmpty() && at != null) out[id] = at
+        }
+        return out
+    }
+
+    private fun writeSecondRings(context: Context, rings: Map<String, Long>) {
+        context.getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE).edit()
+            .putStringSet(PREF_SECOND_RINGS, rings.map { "${it.key}|${it.value}" }.toSet())
+            .apply()
+    }
+
+    /** Buang bunyi kedua task ini (selesai / tunda / sudah bunyi). */
+    fun clearSecondRing(context: Context, taskId: String) {
+        val rings = readSecondRings(context)
+        if (rings.remove(taskId) != null) writeSecondRings(context, rings)
+    }
+
+    /**
+     * Jawaban OKE di notif/popup: diamkan bunyi, task tetap jalan.
+     * Kalau yang bunyi pengingat sebelum (reminderMinutes > 0) dan
+     * jam task-nya belum tiba, catat bunyi kedua tepat di jam task.
+     * Pengingat tepat waktu (0) tidak dicatat: cukup bunyi 1x.
+     * SELESAI tidak lewat sini (task tuntas, cukup 1x juga).
+     */
+    fun acknowledgeOke(context: Context, task: TaskItem?) {
+        if (task != null) {
+            val now = System.currentTimeMillis()
+            val due = if (task.dateMillis > 0L) dueMillis(task) else 0L
+            val early = !task.isDone && !task.wontDo && due > now &&
+                task.reminderMinutes > 0 &&
+                (task.reminderEnabled || task.constantReminder)
+            val rings = readSecondRings(context)
+            if (early) rings[task.id] = due else rings.remove(task.id)
+            writeSecondRings(context, rings)
+        }
+        // Pasang yang terdekat: bunyi kedua ini, atau alarm task lain
+        // yang lebih dulu. Pola asli 1001/1002 tidak berubah.
+        rescheduleNearest(context)
     }
 
     /** Trigger pengingat task, atau null kalau tidak perlu / sudah lewat. */
@@ -78,11 +130,24 @@ object AlarmScheduler {
             tasks.removeAll { it.id == include.id }
             tasks.add(include)
         }
+        // Bunyi kedua (hasil OKE di pengingat sebelum) ikut jadi
+        // kandidat, biar hitung ulang (mis. app dibuka) tidak
+        // menimpanya. Entri gugur kalau task-nya selesai/dihapus,
+        // jamnya diubah, pengingatnya bukan lagi sebelum, atau
+        // waktunya sudah lewat.
+        val rings = readSecondRings(context)
+        val validRings = rings.filter { (id, at) ->
+            val t = tasks.firstOrNull { it.id == id }
+            t != null && at > now && !t.isDone && !t.wontDo &&
+                t.reminderMinutes > 0 && dueMillis(t) == at
+        }
+        if (validRings != rings) writeSecondRings(context, validRings)
         // Snooze mendatang ikut jadi kandidat trigger, biar hitung ulang
         // (mis. app dibuka) tidak menimpa alarm tunda yang sedang jalan.
         val next = tasks.mapNotNull { t ->
             val snooze = t.snoozeUntilMillis.takeIf { it > now && !t.isDone && !t.wontDo }
-            val trigger = listOfNotNull(triggerMillis(t, now), snooze).minOrNull()
+            val trigger = listOfNotNull(triggerMillis(t, now), snooze, validRings[t.id])
+                .minOrNull()
             trigger?.let { t to it }
         }.minByOrNull { it.second }
         val nextAlarm = next?.second ?: 0L
@@ -142,19 +207,15 @@ object AlarmScheduler {
         val repo = TaskRepository(context)
         val fresh = repo.getTasks().firstOrNull { it.id == task.id } ?: task
         repo.upsertTask(fresh.copy(snoozeUntilMillis = nextAlarm))
-        context.getSharedPreferences("ciro_alarm", Context.MODE_PRIVATE)
-            .edit().putLong("next_alarm", nextAlarm)
-            .putString(PREF_NEXT_TASK_ID, task.id).apply()
-        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pi = PendingIntent.getBroadcast(
-            context, 1001, receiverIntent(context, task.id),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val showPi = PendingIntent.getActivity(
-            context, 1002, Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        am.setAlarmClock(AlarmManager.AlarmClockInfo(nextAlarm, showPi), pi)
+        // Tunda menggantikan bunyi yang sedang jalan, termasuk bunyi
+        // kedua tepat waktu kalau yang ditunda itu bunyi keduanya.
+        // (Kalau yang ditunda pengingat sebelum, OKE sesudah tunda
+        // tetap mencatat bunyi kedua seperti biasa.)
+        clearSecondRing(context, task.id)
+        // Hitung ulang yang terdekat (tunda ini, bunyi kedua task
+        // lain, atau pengingat lain) dengan pola asli 1001/1002,
+        // biar tunda tidak menimpa alarm yang lebih dulu.
+        rescheduleNearest(context)
     }
 
     /** Test alarm pola asli, ditandai TEST biar layarnya tidak menebak task. */

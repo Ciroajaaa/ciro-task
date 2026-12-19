@@ -2850,8 +2850,11 @@ class MainActivity : AppCompatActivity() {
         var notifPopup = prefs.getBoolean("notif_popup", true)
         var notifDetail = prefs.getString("notif_detail", "show") ?: "show"
         var notifSticky = prefs.getBoolean("notif_sticky", true)
-        var notifBtn1 = prefs.getString("notif_btn1", "Selesai") ?: "Selesai"
-        var notifBtn2 = prefs.getString("notif_btn2", "Tunda") ?: "Tunda"
+        // "Matikan" label lama, sekarang Oke.
+        var notifBtn1 = (prefs.getString("notif_btn1", "Selesai") ?: "Selesai")
+            .let { if (it == "Matikan") "Oke" else it }
+        var notifBtn2 = (prefs.getString("notif_btn2", "Tunda") ?: "Tunda")
+            .let { if (it == "Matikan") "Oke" else it }
 
         val shade = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -3123,7 +3126,7 @@ class MainActivity : AppCompatActivity() {
         fun notifBtnRow(labelText: String, current: () -> String, set: (String) -> Unit): FlowLayout {
             notifBox.addView(nsLabel(labelText))
             val row = FlowLayout(this)
-            listOf("Selesai", "Tunda", "Buka", "Matikan").forEach { opt ->
+            listOf("Selesai", "Tunda", "Buka", "Oke").forEach { opt ->
                 row.addView(pickChip(opt, current() == opt) {
                     set(opt)
                     restylePickRow(row, opt); renderNotifPreview()

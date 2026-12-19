@@ -318,8 +318,10 @@ class AlarmActivity : AppCompatActivity() {
         TerminalTheme.applySharpBorder(btnDone, palette.accent, palette.accent)
         root.addView(btnDone)
 
-        val btnStop = tv(TerminalTheme.amberDollar("\$ MATIKAN ALARM", palette),
-            13f, palette.amber, true, center = true, topPad = 11, bottomPad = 11).apply {
+        // Pilihan kedua di popup, sama seperti di notifikasi:
+        // SELESAI di atas, OKE di sini.
+        val btnStop = tv("[ ] OKE", 14f, palette.amber, true,
+            center = true, topPad = 11, bottomPad = 11).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             background = dashedBox(
@@ -327,13 +329,17 @@ class AlarmActivity : AppCompatActivity() {
                     if (themeMode == TerminalThemeMode.LIGHT) "#FFF3D6" else "#2A1E05"
                 ), palette.amber)
             setOnClickListener {
-                if (isTest) AlarmScheduler.rescheduleNearest(this@AlarmActivity)
+                // OKE: kalau ini pengingat sebelum, bunyi lagi tepat
+                // di jam task; tepat waktu cukup 1x. Sama persis
+                // dengan tombol Oke di notifikasi.
+                if (task != null) AlarmScheduler.acknowledgeOke(this@AlarmActivity, task)
+                else if (isTest) AlarmScheduler.rescheduleNearest(this@AlarmActivity)
                 stopAlarm(); finish()
             }
         }
         root.addView(btnStop)
 
-        root.addView(tv("SELESAI = tandai task tuntas · MATIKAN = diamkan bunyi aja,\ntask tetap jalan",
+        root.addView(tv("SELESAI = tandai task tuntas · OKE = diamkan bunyi aja,\nkalau pengingat sebelum, bunyi lagi tepat waktu",
             10.5f, palette.fgMuted, center = true, topPad = 12, bottomPad = 4))
     }
 

@@ -7,11 +7,12 @@ import com.ciro.alarm.data.TaskRepository
 
 /**
  * Aksi tombol notifikasi alarm (pengaturan Profil > NOTIF:
- * tombol 1 / tombol 2 = Selesai / Tunda / Buka / Matikan).
+ * tombol 1 / tombol 2 = Selesai / Tunda / Buka / Oke).
  * Perilakunya meniru tombol di AlarmActivity persis:
  * Selesai = tandai tuntas + hitung ulang alarm, Tunda = snooze
  * 5 menit, Buka = buka layar alarm (bunyi tetap jalan),
- * Matikan = diamkan bunyi saja, task tetap jalan.
+ * Oke = diamkan bunyi saja, task tetap jalan; kalau yang bunyi
+ * pengingat sebelum, bunyi lagi tepat di jam task (popup sama).
  */
 class NotifActionReceiver : BroadcastReceiver() {
 
@@ -26,6 +27,7 @@ class NotifActionReceiver : BroadcastReceiver() {
             "Selesai" -> ACTION_SELESAI
             "Tunda" -> ACTION_TUNDA
             "Buka" -> ACTION_BUKA
+            // "Matikan" = label lama sebelum diganti Oke.
             else -> ACTION_MATIKAN
         }
     }
@@ -73,8 +75,9 @@ class NotifActionReceiver : BroadcastReceiver() {
                     if (isTest) putExtra(AlarmScheduler.EXTRA_TEST, true)
                 })
             }
-            else -> { // ACTION_MATIKAN
-                if (isTest) AlarmScheduler.rescheduleNearest(context)
+            else -> { // ACTION_MATIKAN = tombol Oke
+                if (task != null) AlarmScheduler.acknowledgeOke(context, task)
+                else if (isTest) AlarmScheduler.rescheduleNearest(context)
                 stopAlarm()
             }
         }
