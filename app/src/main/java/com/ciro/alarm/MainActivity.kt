@@ -634,7 +634,8 @@ class MainActivity : AppCompatActivity() {
      * bagian terkait. Pilihan cepat mempertahankan jam lama.
      */
     private data class DateMenuCell(
-        val icon: String, val label: String, val sub: String,
+        val iconRes: Int, val iconText: String? = null,
+        val label: String, val sub: String = "",
         val enabled: Boolean = true,
         val section: String, val action: () -> Unit
     )
@@ -1130,24 +1131,24 @@ class MainActivity : AppCompatActivity() {
             val curTime = if (task.timeHour >= 0)
                 String.format(idLocale, "%02d:%02d", task.timeHour, task.timeMinute) else "tanpa jam"
             val cells = listOf(
-                DateMenuCell("[${todayCal.get(Calendar.DAY_OF_MONTH)}]", "Hari ini",
+                DateMenuCell(0, "[${todayCal.get(Calendar.DAY_OF_MONTH)}]", "Hari ini",
                     "${fmtDay(dayAt(0))} · $curTime", section = "tanggal") { applyDay(dayAt(0), msg = "hari ini") },
-                DateMenuCell("☀↑", "Besok",
+                DateMenuCell(R.drawable.ic_cal_sun_up, null, "Besok",
                     "${fmtDay(dayAt(1))} · $curTime", section = "tanggal") { applyDay(dayAt(1), msg = "besok") },
-                DateMenuCell("Sen", "Senin depan",
+                DateMenuCell(0, "Sen", "Senin depan",
                     "${fmtDay(dayAt(nextMondayOffset))} · $curTime", section = "tanggal") { applyDay(dayAt(nextMondayOffset), msg = "Senin depan") },
-                DateMenuCell("▦", "Pilih Tanggal",
+                DateMenuCell(R.drawable.ic_cal_grid, null, "Pilih Tanggal",
                     if (task.dateMillis > 0) "${fmtDay(startOfDay(task.dateMillis))} $curTime" else "tanpa tanggal",
                     section = "tanggal") { showPick() },
-                DateMenuCell("→↻", "Lewati\nKembaliannya",
+                DateMenuCell(R.drawable.ic_cal_skip, null, "Lewati\nKembaliannya",
                     if (task.isRecurring()) "ke kejadian berikutnya" else "tidak berulang",
                     enabled = task.isRecurring(), section = "ulangi") { skipRecurrence() },
-                DateMenuCell("×", "Bersihkan", "hapus tanggal", section = "tanggal") { clearDate() },
-                DateMenuCell("↻", "Ulangi",
+                DateMenuCell(R.drawable.ic_cal_x, null, "Bersihkan", "hapus tanggal", section = "tanggal") { clearDate() },
+                DateMenuCell(R.drawable.ic_cal_loop, null, "Ulangi",
                     task.repeatLabel().ifEmpty { "tidak berulang" }, section = "ulangi") { showRepeat() },
-                DateMenuCell("☀↓", "Hari ini Sore",
+                DateMenuCell(R.drawable.ic_cal_sun_down, null, "Hari ini Sore",
                     "${fmtDay(dayAt(0))} · 18:00", section = "tanggal") { applyDay(dayAt(0), 18, 0, "hari ini sore 18:00") },
-                DateMenuCell("◷", "Menunda", "+1 jam · besok · …", section = "pengingat") { showSnooze() }
+                DateMenuCell(R.drawable.ic_cal_clock, null, "Menunda", "+1 jam · besok · …", section = "pengingat") { showSnooze() }
             )
             cells.chunked(3).forEach { chunk ->
                 val row = LinearLayout(this).apply {
@@ -1172,27 +1173,41 @@ class MainActivity : AppCompatActivity() {
                     val iconBox = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER_HORIZONTAL
-                        layoutParams = LinearLayout.LayoutParams(dp(46), dp(40))
+                        layoutParams = LinearLayout.LayoutParams(dp(44), dp(38))
                         TerminalTheme.applySharpBorder(
                             this, palette.bg,
                             if (cell.enabled) palette.amber else palette.border, dp(2), 9f
                         )
                     }
                     iconBox.addView(View(this).apply {
-                        layoutParams = LinearLayout.LayoutParams(dp(18), dp(2)).apply { setMargins(0, dp(5), 0, 0) }
+                        layoutParams = LinearLayout.LayoutParams(dp(14), dp(2)).apply { setMargins(0, dp(6), 0, 0) }
                         setBackgroundColor(if (cell.enabled) palette.amber else palette.fgMuted)
                     })
-                    iconBox.addView(TextView(this).apply {
-                        text = cell.icon
-                        gravity = Gravity.CENTER
-                        includeFontPadding = false
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-                        ).apply { setMargins(0, 0, 0, dp(3)) }
-                        TerminalTheme.styleText(
-                            this, if (cell.enabled) palette.amber else palette.fgMuted, 13f, true
-                        )
-                    })
+                    if (cell.iconText != null) {
+                        iconBox.addView(TextView(this).apply {
+                            text = cell.iconText
+                            gravity = Gravity.CENTER
+                            includeFontPadding = false
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+                            ).apply { setMargins(0, 0, 0, dp(3)) }
+                            TerminalTheme.styleText(
+                                this, if (cell.enabled) palette.amber else palette.fgMuted, 13f, true
+                            )
+                        })
+                    } else {
+                        iconBox.addView(ImageView(this).apply {
+                            setImageResource(cell.iconRes)
+                            imageTintList = ColorStateList.valueOf(
+                                if (cell.enabled) palette.amber else palette.fgMuted
+                            )
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+                            )
+                            setPadding(dp(9), 0, dp(9), dp(5))
+                        })
+                    }
                     col.addView(iconBox)
                     col.addView(TextView(this).apply {
                         text = cell.label
