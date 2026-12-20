@@ -634,53 +634,82 @@ class MainActivity : AppCompatActivity() {
      * bagian terkait. Pilihan cepat mempertahankan jam lama.
      */
     private data class DateMenuCell(
-        val icon: String, val label: String, val enabled: Boolean = true,
+        val icon: String, val label: String, val sub: String,
+        val enabled: Boolean = true,
         val section: String, val action: () -> Unit
     )
 
     private fun showDateMenu(task0: TaskItem) {
         val task = repo.getTasks().firstOrNull { it.id == task0.id } ?: task0
+        val idLocale = Locale("id", "ID")
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            TerminalTheme.applySharpBorder(this, palette.surface, palette.border, dp(1), 12f)
+            TerminalTheme.applySharpBorder(this, palette.surface, palette.accent, dp(2), 12f)
         }
         val headRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         headRow.addView(TextView(this).apply {
-            text = TerminalTheme.amberDollar("\$ tanggal", palette)
-            TerminalTheme.styleText(this, palette.accent, 13f, true)
+            val sp = android.text.SpannableStringBuilder("$ tgl")
+            sp.setSpan(ForegroundColorSpan(palette.amber), 0, 4, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sp.setSpan(StyleSpan(Typeface.BOLD), 0, 4, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text = sp
+            TerminalTheme.styleText(this, palette.amber, 13f, true)
         })
         headRow.addView(TextView(this).apply {
-            text = task.title
-            gravity = Gravity.END
+            text = "\"" + task.title + "\""
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { setMargins(dp(10), 0, 0, 0) }
-            TerminalTheme.styleText(this, palette.fgMuted, 11f, false)
+                .apply { setMargins(dp(8), 0, dp(8), 0) }
+            TerminalTheme.styleText(this, palette.accent, 13f, true)
+        })
+        headRow.addView(TextView(this).apply {
+            text = if (task.dateMillis > 0)
+                "[" + SimpleDateFormat("d MMM", idLocale).format(Date(task.dateMillis)) +
+                (if (task.timeHour >= 0) String.format(idLocale, " %02d:%02d", task.timeHour, task.timeMinute) else "") + "]"
+            else "[tanpa tanggal]"
+            TerminalTheme.styleText(this, palette.fgMuted, 10.5f, true)
+        })
+        headRow.addView(TextView(this).apply {
+            text = if (task.isDone) "[x]" else "[ ]"
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(8), 0, 0, 0) }
+            TerminalTheme.styleText(this, if (task.isDone) palette.amber else palette.accent, 11.5f, true)
+            TerminalTheme.applySharpBorder(this, palette.surfaceAlt, palette.border, dp(1), 6f)
+            setOnClickListener {
+                val cur = repo.getTasks().firstOrNull { it.id == task.id } ?: task
+                toggleTaskDone(cur)
+                val now = repo.getTasks().firstOrNull { it.id == task.id } ?: cur
+                text = if (now.isDone) "[x]" else "[ ]"
+                TerminalTheme.styleText(this, if (now.isDone) palette.amber else palette.accent, 11.5f, true)
+            }
         })
         container.addView(headRow)
-        val idLocale = Locale("id", "ID")
-        val scheduleText = if (task.dateMillis > 0) {
-            SimpleDateFormat("EEE, d MMM yyyy", idLocale).format(Date(task.dateMillis)) +
-                if (task.timeHour >= 0) String.format(idLocale, " %02d:%02d", task.timeHour, task.timeMinute) else ""
-        } else "tanpa tanggal"
-        container.addView(TextView(this).apply {
-            text = scheduleText + if (task.repeatLabel().isNotEmpty()) " · ↻ ${task.repeatLabel()}" else ""
-            setPadding(0, dp(3), 0, dp(8))
-            TerminalTheme.styleText(this, palette.fgMuted, 10.5f, false)
+        container.addView(dashedLine(palette.border).apply {
+            (layoutParams as? LinearLayout.LayoutParams)?.setMargins(0, dp(10), 0, dp(2))
         })
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         container.addView(content)
-        val footer = TextView(this).apply {
-            text = "Tekan lama untuk menyesuaikan pengaturan."
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, 0)
-            TerminalTheme.styleText(this, palette.fgMuted, 10.5f, false)
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(12), 0, 0)
         }
+        footer.addView(dashedLine(palette.border))
+        footer.addView(TextView(this).apply {
+            val sp = android.text.SpannableStringBuilder("// ")
+            sp.setSpan(ForegroundColorSpan(palette.amber), 0, 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sp.setSpan(StyleSpan(Typeface.BOLD), 0, 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sp.append("Tekan lama untuk menyesuaikan pengaturan.")
+            text = sp
+            setPadding(dp(6), dp(9), 0, 0)
+            TerminalTheme.styleText(this, palette.fgMuted, 10.5f, false)
+        })
         container.addView(footer)
 
         val dialog = AlertDialog.Builder(this).setView(container).create()
@@ -1097,73 +1126,92 @@ class MainActivity : AppCompatActivity() {
                 val diff = (Calendar.MONDAY - dow + 7) % 7
                 if (diff == 0) 7 else diff
             }
+            fun fmtDay(day: Long) = SimpleDateFormat("d MMM", idLocale).format(Date(day))
+            val curTime = if (task.timeHour >= 0)
+                String.format(idLocale, "%02d:%02d", task.timeHour, task.timeMinute) else "tanpa jam"
             val cells = listOf(
-                DateMenuCell("[${todayCal.get(Calendar.DAY_OF_MONTH)}]", "Hari ini", section = "tanggal") {
-                    applyDay(dayAt(0), msg = "hari ini")
-                },
-                DateMenuCell("☀↑", "Besok", section = "tanggal") {
-                    applyDay(dayAt(1), msg = "besok")
-                },
-                DateMenuCell("Sen", "Senin depan", section = "tanggal") {
-                    applyDay(dayAt(nextMondayOffset), msg = "Senin depan")
-                },
-                DateMenuCell("▦", "Pilih Tanggal", section = "tanggal") { showPick() },
-                DateMenuCell(
-                    "→↻", "Lewati\nKembaliannya", enabled = task.isRecurring(), section = "ulangi"
-                ) { skipRecurrence() },
-                DateMenuCell("×", "Bersihkan", section = "tanggal") { clearDate() },
-                DateMenuCell("↻", "Ulangi", section = "ulangi") { showRepeat() },
-                DateMenuCell("☀↓", "Hari ini\nSore", section = "tanggal") {
-                    applyDay(dayAt(0), 18, 0, "hari ini sore 18:00")
-                },
-                DateMenuCell("◷", "Menunda", section = "pengingat") { showSnooze() }
+                DateMenuCell("[${todayCal.get(Calendar.DAY_OF_MONTH)}]", "Hari ini",
+                    "${fmtDay(dayAt(0))} · $curTime", section = "tanggal") { applyDay(dayAt(0), msg = "hari ini") },
+                DateMenuCell("☀↑", "Besok",
+                    "${fmtDay(dayAt(1))} · $curTime", section = "tanggal") { applyDay(dayAt(1), msg = "besok") },
+                DateMenuCell("Sen", "Senin depan",
+                    "${fmtDay(dayAt(nextMondayOffset))} · $curTime", section = "tanggal") { applyDay(dayAt(nextMondayOffset), msg = "Senin depan") },
+                DateMenuCell("▦", "Pilih Tanggal",
+                    if (task.dateMillis > 0) "${fmtDay(startOfDay(task.dateMillis))} $curTime" else "tanpa tanggal",
+                    section = "tanggal") { showPick() },
+                DateMenuCell("→↻", "Lewati\nKembaliannya",
+                    if (task.isRecurring()) "ke kejadian berikutnya" else "tidak berulang",
+                    enabled = task.isRecurring(), section = "ulangi") { skipRecurrence() },
+                DateMenuCell("×", "Bersihkan", "hapus tanggal", section = "tanggal") { clearDate() },
+                DateMenuCell("↻", "Ulangi",
+                    task.repeatLabel().ifEmpty { "tidak berulang" }, section = "ulangi") { showRepeat() },
+                DateMenuCell("☀↓", "Hari ini\nSore",
+                    "${fmtDay(dayAt(0))} · 18:00", section = "tanggal") { applyDay(dayAt(0), 18, 0, "hari ini sore 18:00") },
+                DateMenuCell("◷", "Menunda", "+10m · +1jam · besok", section = "pengingat") { showSnooze() }
             )
             cells.chunked(3).forEach { chunk ->
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { setMargins(0, 0, 0, dp(6)) }
+                    ).apply { setMargins(0, dp(14), 0, 0) }
                 }
                 chunk.forEach { cell ->
-                    val box = LinearLayout(this).apply {
+                    val col = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
-                        gravity = Gravity.CENTER
-                        minimumHeight = dp(88)
-                        setPadding(dp(4), dp(10), dp(4), dp(8))
-                        alpha = if (cell.enabled) 1f else 0.35f
-                        isClickable = true
-                        isLongClickable = true
-                        layoutParams = LinearLayout.LayoutParams(
-                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-                        ).apply { setMargins(dp(3), 0, dp(3), 0) }
-                        TerminalTheme.applySharpBorder(
-                            this, palette.surfaceAlt, palette.border, dp(1), 10f
-                        )
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        alpha = if (cell.enabled) 1f else 0.45f
+                        isClickable = true; isLongClickable = true
                         setOnClickListener {
                             if (cell.enabled) cell.action()
                             else toastInfo("hanya untuk task berulang")
                         }
                         setOnLongClickListener { openFull(cell.section); true }
                     }
-                    box.addView(TextView(this).apply {
+                    val iconBox = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(dp(54), dp(46))
+                        TerminalTheme.applySharpBorder(
+                            this, palette.bg,
+                            if (cell.enabled) palette.amber else palette.border, dp(2), 10f
+                        )
+                    }
+                    iconBox.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(dp(22), dp(2)).apply { setMargins(0, dp(6), 0, 0) }
+                        setBackgroundColor(if (cell.enabled) palette.amber else palette.fgMuted)
+                    })
+                    iconBox.addView(TextView(this).apply {
                         text = cell.icon
                         gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+                        )
                         TerminalTheme.styleText(
-                            this,
-                            if (cell.label == "Bersihkan") palette.danger else palette.accent,
-                            20f, true
+                            this, if (cell.enabled) palette.amber else palette.fgMuted, 15f, true
                         )
                     })
-                    box.addView(TextView(this).apply {
+                    col.addView(iconBox)
+                    col.addView(TextView(this).apply {
                         text = cell.label
                         gravity = Gravity.CENTER
                         setLineSpacing(0f, 1.15f)
-                        setPadding(0, dp(6), 0, 0)
-                        TerminalTheme.styleText(this, palette.fgMuted, 10.5f, false)
+                        setPadding(dp(2), dp(7), dp(2), 0)
+                        TerminalTheme.styleText(this, if (cell.enabled) palette.fg else palette.fgMuted, 12f, true)
                     })
-                    row.addView(box)
+                    col.addView(TextView(this).apply {
+                        text = cell.sub
+                        gravity = Gravity.CENTER
+                        setLineSpacing(0f, 1.15f)
+                        setPadding(dp(2), dp(2), dp(2), 0)
+                        TerminalTheme.styleText(this, palette.fgMuted, 10f, false)
+                    })
+                    row.addView(col)
                 }
+                for (i in chunk.size until 3) row.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
                 content.addView(row)
             }
         }
