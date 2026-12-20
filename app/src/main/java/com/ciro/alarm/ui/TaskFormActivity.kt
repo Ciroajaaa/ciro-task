@@ -1125,9 +1125,6 @@ class TaskFormActivity : AppCompatActivity() {
             }
         }
         refreshUnit(); refreshBasis(); refreshDays(); refreshRep()
-            }
-        }
-        refreshUnit(); refreshBasis(); refreshDays(); refreshRep()
 
         // Catatan
         val notesLabel = label("--CATATAN")
