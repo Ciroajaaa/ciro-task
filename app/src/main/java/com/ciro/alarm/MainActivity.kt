@@ -1145,16 +1145,16 @@ class MainActivity : AppCompatActivity() {
                 DateMenuCell("×", "Bersihkan", "hapus tanggal", section = "tanggal") { clearDate() },
                 DateMenuCell("↻", "Ulangi",
                     task.repeatLabel().ifEmpty { "tidak berulang" }, section = "ulangi") { showRepeat() },
-                DateMenuCell("☀↓", "Hari ini\nSore",
+                DateMenuCell("☀↓", "Hari ini Sore",
                     "${fmtDay(dayAt(0))} · 18:00", section = "tanggal") { applyDay(dayAt(0), 18, 0, "hari ini sore 18:00") },
-                DateMenuCell("◷", "Menunda", "+10m · +1jam · besok", section = "pengingat") { showSnooze() }
+                DateMenuCell("◷", "Menunda", "+1 jam · besok · …", section = "pengingat") { showSnooze() }
             )
             cells.chunked(3).forEach { chunk ->
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { setMargins(0, dp(14), 0, 0) }
+                    ).apply { setMargins(0, dp(16), 0, 0) }
                 }
                 chunk.forEach { cell ->
                     val col = LinearLayout(this).apply {
@@ -1172,38 +1172,41 @@ class MainActivity : AppCompatActivity() {
                     val iconBox = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER_HORIZONTAL
-                        layoutParams = LinearLayout.LayoutParams(dp(54), dp(46))
+                        layoutParams = LinearLayout.LayoutParams(dp(46), dp(40))
                         TerminalTheme.applySharpBorder(
                             this, palette.bg,
-                            if (cell.enabled) palette.amber else palette.border, dp(2), 10f
+                            if (cell.enabled) palette.amber else palette.border, dp(2), 9f
                         )
                     }
                     iconBox.addView(View(this).apply {
-                        layoutParams = LinearLayout.LayoutParams(dp(22), dp(2)).apply { setMargins(0, dp(6), 0, 0) }
+                        layoutParams = LinearLayout.LayoutParams(dp(18), dp(2)).apply { setMargins(0, dp(5), 0, 0) }
                         setBackgroundColor(if (cell.enabled) palette.amber else palette.fgMuted)
                     })
                     iconBox.addView(TextView(this).apply {
                         text = cell.icon
                         gravity = Gravity.CENTER
+                        includeFontPadding = false
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-                        )
+                        ).apply { setMargins(0, 0, 0, dp(3)) }
                         TerminalTheme.styleText(
-                            this, if (cell.enabled) palette.amber else palette.fgMuted, 15f, true
+                            this, if (cell.enabled) palette.amber else palette.fgMuted, 13f, true
                         )
                     })
                     col.addView(iconBox)
                     col.addView(TextView(this).apply {
                         text = cell.label
                         gravity = Gravity.CENTER
-                        setLineSpacing(0f, 1.15f)
-                        setPadding(dp(2), dp(7), dp(2), 0)
-                        TerminalTheme.styleText(this, if (cell.enabled) palette.fg else palette.fgMuted, 12f, true)
+                        maxLines = 2
+                        setLineSpacing(0f, 1.1f)
+                        setPadding(dp(2), dp(6), dp(2), 0)
+                        TerminalTheme.styleText(this, if (cell.enabled) palette.fg else palette.fgMuted, 11.5f, true)
                     })
                     col.addView(TextView(this).apply {
                         text = cell.sub
                         gravity = Gravity.CENTER
-                        setLineSpacing(0f, 1.15f)
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
                         setPadding(dp(2), dp(2), dp(2), 0)
                         TerminalTheme.styleText(this, palette.fgMuted, 10f, false)
                     })
