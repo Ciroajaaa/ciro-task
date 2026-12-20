@@ -1365,5 +1365,11 @@ class TaskFormActivity : AppCompatActivity() {
             }
             root.addView(btnDelete)
         }
+
+        // Tekan lama di popup tanggal TickTick: edit full langsung
+        // melompat ke bagian terkait (tanggal/pengingat/ulangi/...).
+        intent.getStringExtra("jump_section")?.let { section ->
+            jumpTargets[section]?.let { target -> scroll.post { scrollTo(target) } }
+        }
     }
 }

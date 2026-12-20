@@ -207,6 +207,7 @@ class TaskAdapter(
     private val onToggleDone: (TaskItem) -> Unit,
     private val onToggleSubtask: (TaskItem, String) -> Unit,
     private val onEditClick: (TaskItem) -> Unit,
+    private val onDateClick: (TaskItem) -> Unit,
     private val onSwipeComplete: (TaskItem) -> Unit,
     private val onSwipeDelete: (TaskItem) -> Unit,
     private val onPin: (TaskItem) -> Unit,
@@ -777,7 +778,8 @@ class TaskAdapter(
             closeCard(h)
             when (action) {
                 "selesai" -> onSwipeComplete(item)
-                "tanggal" -> onEditClick(item)
+                // [TGL] bukan edit full: popup grid tanggal ala TickTick.
+                "tanggal" -> onDateClick(item)
                 "pin" -> onPin(item)
                 "wontdo" -> onWontDo(item)
                 "hapus" -> onSwipeDelete(item)
